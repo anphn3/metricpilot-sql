@@ -39,10 +39,12 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
     # Two hard ceilings in USD, checked before every billable request. The first covers this process, the second
-    # everything the ledger file has ever recorded for the provider. A live provider will not start without one.
+    # everything the ledger file has ever recorded for the provider. A live provider needs at least one of them.
     llm_max_budget_usd: float | None = Field(default=None, gt=0)
     llm_max_total_usd: float | None = Field(default=None, gt=0)
     llm_ledger_path: Path = PROJECT_ROOT / "data" / "llm_spend.jsonl"
+    # 1.0: the offline model takes as long as its profile says, so that a demo feels like the real thing.
+    mock_llm_latency_scale: float = Field(default=0.0, ge=0, le=5)
 
     # Schema linking. The defaults need no download; neural mode is two variables and the `neural` extra.
     embedder_provider: Literal["hashing", "fastembed"] = "hashing"

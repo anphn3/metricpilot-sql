@@ -7,11 +7,11 @@ code never branches on a tenant.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import date
 from functools import cached_property
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, Self
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
@@ -27,11 +27,19 @@ Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 ColumnType = Literal["text", "integer", "bigint", "numeric", "date", "timestamp", "flag"]
 Sensitivity = Literal["none", "pii", "phi", "confidential"]
 Permission = Literal["reveal_pii", "approve_verified_queries", "run_simulator", "view_all_runs"]
+Cardinality = Literal["one_to_one", "many_to_one", "one_to_many", "many_to_many"]
 Unit = Literal["usd", "percent", "count", "days", "minutes", "months"]
 
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Self:
+        """Pydantic copies cached properties along. A changed definition must not keep the old fingerprint."""
+        copied = super().model_copy(update=update, deep=deep)
+        for name in set(copied.__dict__) - set(type(self).model_fields):
+            del copied.__dict__[name]
+        return copied
 
 
 class Column(_Model):
@@ -123,7 +131,7 @@ class Join(_Model):
     left: Identifier
     right: Identifier
     condition: Text  # written with table names as qualifiers; "on" is a boolean in YAML 1.1
-    cardinality: Literal["one_to_one", "many_to_one", "one_to_many", "many_to_many"]
+    cardinality: Cardinality
 
 
 class KpiParameter(_Model):

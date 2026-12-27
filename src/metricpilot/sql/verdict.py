@@ -14,6 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field
 # advice:     runs, but ignores a rule of the semantic layer. Goes back to the model while attempts are left, and is
 #             shown next to the result otherwise.
 Severity = Literal["security", "denied", "repairable", "advice"]
+FilterState = Literal[
+    "applied", "different", "missing"
+]  # different: the query decides about it in its own way
 RewriteKind = Literal["tenant_filter", "row_limit", "wildcard", "row_policy", "clock", "k_anonymity"]
 
 
@@ -54,6 +57,21 @@ class KAnonymityPlan(BaseModel):
     floors: int = 0  # groups below the threshold are cut inside the SQL at this many places
 
 
+class FilterUse(BaseModel):
+    """One condition of a metric's definition, and what the query does with it."""
+
+    id: str
+    sql: str
+    reason: str
+    state: FilterState
+
+
+class MetricUse(BaseModel):
+    name: str
+    label: str
+    filters: list[FilterUse] = []
+
+
 class Verdict(BaseModel):
     status: Literal["allowed", "blocked", "invalid"]
     violations: list[Violation] = []
@@ -64,6 +82,7 @@ class Verdict(BaseModel):
     plan_sql: str | None = Field(default=None, exclude=True)  # what EXPLAIN gets to see
     tables: list[str] = []
     columns: list[str] = []  # table.column, as read by the statement
+    metrics: list[MetricUse] = []
     row_limit: int | None = None
     limit_added: bool = False  # the ceiling came from the guard, not from the question
     k_anonymity: KAnonymityPlan | None = None

@@ -18,12 +18,13 @@ from sqlglot import exp
 
 from metricpilot.semantic.access import AccessView
 from metricpilot.semantic.compiler import parse_fragment, references
-from metricpilot.semantic.config import Column, Join, Kpi, Table
+from metricpilot.semantic.config import Cardinality, Column, Join, Kpi, Table
 from metricpilot.semantic.embeddings import Embedder, Vector, VectorStore, dot
 from metricpilot.semantic.rerank import Reranker
 from metricpilot.semantic.text import Bm25, terms
 
 Kind = Literal["kpi", "table", "column"]
+LinkedVia = Literal["match", "kpi", "rule", "example", "join"]
 _RRF = 60  # the constant of the original reciprocal rank fusion paper
 
 
@@ -59,13 +60,14 @@ class LinkHit(BaseModel):
 class LinkedTable(BaseModel):
     name: str
     columns: list[str]
-    via: Literal["match", "kpi", "example", "join"]
+    via: LinkedVia
 
 
 class LinkedJoin(BaseModel):
     left: str
     right: str
     condition: str
+    cardinality: Cardinality
 
 
 class LinkedSchema(BaseModel):
@@ -115,6 +117,32 @@ def documents(view: AccessView) -> list[Document]:
             Document("column", column.name, _column_text(table, column), table.name)
             for column in view.visible_columns(table.name)
         ]
+    return found
+
+
+def _named(question: str, view: AccessView) -> list[str]:
+    """KPIs the question calls by their name, the longest name first. They belong in the prompt however they rank."""
+    said = terms(question)
+    found: dict[str, int] = {}
+    for kpi in view.kpis.values():
+        for name in (kpi.label, kpi.name.replace("_", " "), *kpi.synonyms):
+            words = terms(name)
+            size = len(words)
+            if size and any(said[start : start + size] == words for start in range(len(said) - size + 1)):
+                found[kpi.name] = max(size, found.get(kpi.name, 0))
+    return sorted(found, key=lambda name: -found[name])
+
+
+def _asked_for_by_rules(chosen: list[str], view: AccessView) -> list[str]:
+    """ "Convert the currency" cannot be followed without the table that has the rates."""
+    found: list[str] = []
+    for name in chosen:
+        required = {column for rule in view.tables[name].aggregation_rules for column in rule.require_columns}
+        for join in view.joins:
+            if join.left == name:
+                keys = parse_fragment(join.condition).find_all(exp.Column)
+                if any(key.table == name and key.name in required for key in keys):
+                    found.append(join.right)
     return found
 
 
@@ -230,13 +258,11 @@ class SchemaLinker:
     def link(self, question: str, view: AccessView, exemplars: Sequence[Exemplar] = ()) -> LinkedSchema:
         ranked = self.rank(question, view)
         examples = self.similar(question, exemplars)
-        kpis = [
-            view.kpis[document.name]
-            for document, _ in ranked[: self._budget.kpi_rank]
-            if document.kind == "kpi"
-        ][: self._budget.kpis]
+        likely = [document.name for document, _ in ranked[: self._budget.kpi_rank] if document.kind == "kpi"]
+        names = dict.fromkeys([*_named(question, view), *likely])
+        kpis = [view.kpis[name] for name in names][: self._budget.kpis]
 
-        chosen: dict[str, Literal["match", "kpi", "example", "join"]] = {}
+        chosen: dict[str, LinkedVia] = {}
         for document, _ in ranked:
             if document.kind != "kpi" and len(chosen) < self._budget.tables:
                 chosen.setdefault(document.table or document.name, "match")
@@ -247,6 +273,8 @@ class SchemaLinker:
                     needed.setdefault(table, set()).update(columns)
         for table in needed:
             chosen.setdefault(table, "kpi")
+        for table in _asked_for_by_rules(list(chosen), view):
+            chosen.setdefault(table, "rule")
         for example in examples:
             for table in example.tables:
                 chosen.setdefault(table, "example")
@@ -267,7 +295,7 @@ class SchemaLinker:
                 )
                 for name, via in chosen.items()
             ],
-            joins=[LinkedJoin(left=j.left, right=j.right, condition=j.condition) for j in joins],
+            joins=[LinkedJoin.model_validate(join.model_dump()) for join in joins],
             examples=[example.id for example in examples],
             hits=[hit for _, hit in ranked[:10]],
             embedder=embedder,

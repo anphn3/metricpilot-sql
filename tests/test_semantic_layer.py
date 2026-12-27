@@ -90,6 +90,16 @@ def test_a_broken_tenant_file_does_not_load(tmp_path: Path, raw: dict[str, Any],
         load_tenant(path)
 
 
+def test_a_changed_copy_forgets_what_the_original_had_cached() -> None:
+    """The simulator works on changed copies. With the old fingerprint they would get the old definitions."""
+    tenant = load_registry().get(HOSPITAL)
+    before, tables = tenant.fingerprint, tenant.tables_by_name
+    changed = tenant.model_copy(update={"tables": tenant.tables[:-1], "kpis": tenant.kpis[:-1]})
+    assert changed.fingerprint != before == tenant.fingerprint
+    assert set(tables) - set(changed.tables_by_name) == {tenant.tables[-1].name}
+    assert tenant.kpis[-1].name not in changed.kpis_by_name
+
+
 def test_the_unbroken_copy_loads(tmp_path: Path, raw: dict[str, Any]) -> None:
     path = tmp_path / "copy.yaml"
     path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")

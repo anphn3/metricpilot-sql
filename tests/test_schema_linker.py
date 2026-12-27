@@ -99,6 +99,26 @@ def test_a_kpi_brings_its_tables_and_the_joins_between_them(linker: SchemaLinker
     }
 
 
+@pytest.mark.parametrize("tenant", list(load_registry()), ids=lambda tenant: tenant.tenant_id)
+def test_a_kpi_called_by_its_name_is_always_linked(linker: SchemaLinker, tenant: TenantModel) -> None:
+    """Whatever else is in the question, and even when the ranker prefers something else."""
+    auditor = next(user for user in tenant.users if user.role == "exec_auditor")
+    view = view_of(auditor.user_id)
+    for kpi in tenant.kpis:
+        for name in (kpi.label, *kpi.synonyms):
+            question = (
+                f"Tell me about the {name} of the largest retail customers in the north at the end of March"
+            )
+            assert kpi.name in linker.link(question, view).kpis, name
+
+
+def test_a_currency_rule_brings_the_exchange_rates() -> None:
+    linker = SchemaLinker(HashingEmbedder(), KeywordReranker(), budget=LinkBudget(kpis=0, tables=1))
+    linked = linker.link("Marketing spend by channel in the last 3 months", view_of("maya.chen"))
+    assert {table.name: table.via for table in linked.tables}["tbl_fx_rt_dly"] == "rule"
+    assert any("spnd_mth = tbl_fx_rt_dly.rt_dt" in join.condition for join in linked.joins)
+
+
 def test_tables_without_a_direct_join_are_connected() -> None:
     """Triage records and departments only meet through the encounter."""
     linker = SchemaLinker(HashingEmbedder(), KeywordReranker(), budget=LinkBudget(kpis=0, tables=2))

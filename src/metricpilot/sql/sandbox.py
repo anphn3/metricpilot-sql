@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from datetime import date
 from difflib import get_close_matches
@@ -27,6 +27,7 @@ from metricpilot.semantic.access import AccessView
 from metricpilot.semantic.compiler import full_schema, parse_fragment, restrict
 from metricpilot.semantic.config import Table
 from metricpilot.sql.cost import check_cost
+from metricpilot.sql.definition import check_metrics
 from metricpilot.sql.dialect import CANONICAL, Dialect, render
 from metricpilot.sql.kanon import HIDDEN_PREFIX, protect
 from metricpilot.sql.lint import lint
@@ -35,6 +36,7 @@ from metricpilot.sql.resolve import ResolvedQuery, output_names
 from metricpilot.sql.verdict import (
     GuardStop,
     KAnonymityPlan,
+    MetricUse,
     Rewrite,
     Verdict,
     Violation,
@@ -83,9 +85,11 @@ class SqlSandbox:
             dialect=CANONICAL,
         )
 
-    def check(self, sql: str, *, advise: bool = True) -> Verdict:
+    def check(self, sql: str, *, advise: bool = True, metrics: Collection[str] = ()) -> Verdict:
+        """`metrics` are the names the author says the statement uses. An output column named like a metric counts
+        as well."""
         try:
-            return self._check(sql, advise=advise)
+            return self._check(sql, advise=advise, metrics=metrics)
         except GuardStop as stop:
             return Verdict.refused(stop.violations, revealed=self._view.reveal)
         except Exception:
@@ -94,7 +98,7 @@ class SqlSandbox:
             violation = security("guard_error", "The query could not be checked, so it was not run.")
             return Verdict.refused([violation], revealed=self._view.reveal)
 
-    def _check(self, sql: str, *, advise: bool) -> Verdict:
+    def _check(self, sql: str, *, advise: bool, metrics: Collection[str]) -> Verdict:
         parsed = parse_statement(sql)
         if isinstance(parsed, list):
             raise GuardStop(*parsed)
@@ -115,7 +119,15 @@ class SqlSandbox:
         self._check_columns(resolved)
         self._check_sensitive_values(resolved)
         _stop_on(check_cost(resolved, self._view.tenant.guardrails))
-        advice = lint(resolved, self._view.tables) if advise else []
+        advice: list[Violation] = []
+        uses: list[MetricUse] = []
+        if advise:
+            claimed = {*metrics, *output_names(tree)}
+            kpis = [kpi for name, kpi in self._view.kpis.items() if name in claimed]
+            advice = lint(resolved, self._view.tables)
+            uses, missing = check_metrics(resolved, self._view.tenant, kpis)
+            told = {item.code.partition(":")[2] for item in advice}  # the same rule may stand in both places
+            advice += [item for item in missing if item.code.partition(":")[2] not in told]
         reads = resolved.reads()
         columns = sorted({f"{scan.table}.{name}" for scan in resolved.scans for name in reads[id(scan.node)]})
         tables = sorted({scan.table for scan in resolved.scans})
@@ -138,6 +150,7 @@ class SqlSandbox:
             plan_sql=render(_without_distinct_counts(tree), self._dialect, self._schema),
             tables=tables,
             columns=columns,
+            metrics=uses,
             row_limit=limit,
             limit_added=added,
             k_anonymity=plan,
