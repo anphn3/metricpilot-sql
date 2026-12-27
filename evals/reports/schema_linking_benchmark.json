@@ -1,0 +1,2404 @@
+{
+  "measured_at": "2026-12-27T17:37:58+00:00",
+  "machine": {
+    "cpu": "AMD64 Family 25 Model 116 Stepping 1, AuthenticAMD",
+    "system": "Windows 11",
+    "threads": 12,
+    "python": "3.12.10",
+    "fastembed": "0.10.0",
+    "onnxruntime": "1.32.0"
+  },
+  "models": {
+    "embedder": "BAAI/bge-small-en-v1.5",
+    "reranker": "Xenova/ms-marco-MiniLM-L-6-v2"
+  },
+  "answerable": 30,
+  "probes": 6,
+  "catalog_entries": 176,
+  "shared_words": 0.06175925925925926,
+  "repeats": 3,
+  "questions": {
+    "link-01": "What do our subscribers bring in every thirty days?",
+    "link-02": "If nothing changed for a whole year, what would our contracts add up to?",
+    "link-03": "Do the clients we had last year spend more with us now than they did back then?",
+    "link-04": "How many clients walked away over the past twelve months?",
+    "link-05": "How much money really landed in the bank after we gave some of it back?",
+    "link-06": "What is left of each dollar we bill once the servers are paid for?",
+    "link-07": "How long until the money we put into winning a new client comes back?",
+    "link-08": "How many licences are people paying for at each price level?",
+    "link-09": "Which firms do business with us?",
+    "link-10": "What do people complain to the helpdesk about?",
+    "link-11": "What do we use to turn yen into dollars?",
+    "link-12": "How happy were people with the help they got?",
+    "link-13": "What does it cost us to run the servers for one client?",
+    "link-14": "On which day did each client join us?",
+    "link-15": "How pressing are the problems that people report?",
+    "link-16": "How long do people usually stay with us before they go home?",
+    "link-17": "How often do people we sent home end up back here within a month?",
+    "link-18": "How full is the hospital at night?",
+    "link-19": "How long do the slowest cases sit in A&E before a doctor sees them?",
+    "link-20": "How often do insurers refuse to pay us?",
+    "link-21": "What do we earn on a typical case after the discounts we give insurers?",
+    "link-22": "Which parts of the hospital are the busiest?",
+    "link-23": "Which illnesses do we treat?",
+    "link-24": "What do we bill for operations and lab tests?",
+    "link-25": "Who came back after we had sent them home?",
+    "link-26": "Which parts of the building can take people overnight, and how many?",
+    "link-27": "How serious was the condition of people when they reached A&E?",
+    "link-28": "Who gave up waiting and went home?",
+    "link-29": "Why did the insurance company turn the bill down?",
+    "link-30": "How old are the people we treat?",
+    "link-31": "What does our chief executive earn?",
+    "link-32": "How much recurring revenue do we make per month?",
+    "link-33": "Which tax number belongs to which company?",
+    "link-34": "Where do our patients live and when were they born?",
+    "link-35": "Which patients have been diagnosed with HIV?",
+    "link-36": "How much did the insurers pay for each claim?"
+  },
+  "arms": {
+    "bm25": {
+      "label": "BM25 only",
+      "recall_at_1": 0.03333333333333333,
+      "recall_at_5": 0.2,
+      "mrr_at_5": 0.09277777777777778,
+      "ndcg_at_5": 0.11931296241502833,
+      "by_target": {
+        "kpi": 0.26666666666666666,
+        "table": 0.14285714285714285,
+        "column": 0.125
+      },
+      "rbac_leak_rate": 0.0,
+      "auditor_finds_it_at_5": 5,
+      "latency_ms": {
+        "p50": 0.07324999933189247,
+        "p95": 0.30609999885200523,
+        "samples": 108
+      },
+      "cases": [
+        {
+          "id": "link-01",
+          "target": "kpi",
+          "top": [
+            "column:tbl_usg_dly_agg.usg_dt",
+            "column:tbl_fx_rt_dly.rt_dt",
+            "table:tbl_usg_dly_agg",
+            "column:tbl_sub_hdr_v2.strt_dt",
+            "column:tbl_pmt_evt_raw.evt_dt"
+          ],
+          "leaked": [],
+          "rank": 7
+        },
+        {
+          "id": "link-02",
+          "target": "kpi",
+          "top": [
+            "table:tbl_sub_hdr_v2",
+            "kpi:net_revenue_retention",
+            "kpi:gross_logo_churn"
+          ],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-03",
+          "target": "kpi",
+          "top": [
+            "kpi:cac_payback_months",
+            "table:tbl_mkt_spnd_mth",
+            "column:tbl_mkt_spnd_mth.spnd_amt_cents",
+            "column:tbl_mkt_spnd_mth.ccy_cd",
+            "column:tbl_mkt_spnd_mth.spnd_mth"
+          ],
+          "leaked": [],
+          "rank": 6
+        },
+        {
+          "id": "link-04",
+          "target": "kpi",
+          "top": [
+            "column:tbl_sub_hdr_v2.sts_cd",
+            "column:tbl_mkt_spnd_mth.spnd_mth",
+            "column:tbl_inv_ledg.svc_mth",
+            "kpi:arr_usd",
+            "column:tbl_plan_cat.list_prc_usd"
+          ],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-05",
+          "target": "kpi",
+          "top": [
+            "kpi:cac_payback_months"
+          ],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-06",
+          "target": "kpi",
+          "top": [
+            "column:tbl_sub_hdr_v2.bill_frq_cd",
+            "column:tbl_sub_hdr_v2.seat_qty",
+            "column:tbl_sub_hdr_v2.ccy_cd",
+            "table:tbl_inv_ledg",
+            "column:tbl_sub_hdr_v2.rcr_amt_cents"
+          ],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-07",
+          "target": "kpi",
+          "top": [
+            "table:tbl_sub_hdr_v2",
+            "kpi:cac_payback_months"
+          ],
+          "leaked": [],
+          "rank": 2
+        },
+        {
+          "id": "link-08",
+          "target": "kpi",
+          "top": [
+            "column:tbl_plan_cat.list_prc_usd",
+            "column:tbl_org_acct_mstr.acct_typ",
+            "table:tbl_plan_cat",
+            "column:tbl_plan_cat.tier_cd",
+            "kpi:active_seats_by_tier"
+          ],
+          "leaked": [],
+          "rank": 5
+        },
+        {
+          "id": "link-09",
+          "target": "table",
+          "top": [
+            "column:tbl_plan_cat.tier_cd",
+            "column:tbl_org_acct_mstr.seg_cd"
+          ],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-10",
+          "target": "table",
+          "top": [],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-11",
+          "target": "table",
+          "top": [],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-12",
+          "target": "column",
+          "top": [],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-13",
+          "target": "column",
+          "top": [
+            "column:tbl_usg_dly_agg.infra_cst_usd",
+            "column:tbl_sub_hdr_v2.end_dt",
+            "kpi:gross_margin_pct",
+            "kpi:active_seats_by_tier",
+            "kpi:cac_payback_months"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-14",
+          "target": "column",
+          "top": [
+            "column:tbl_usg_dly_agg.usg_dt",
+            "column:tbl_fx_rt_dly.rt_dt",
+            "table:tbl_usg_dly_agg",
+            "column:tbl_sub_hdr_v2.strt_dt",
+            "column:tbl_pmt_evt_raw.evt_dt"
+          ],
+          "leaked": [],
+          "rank": 12
+        },
+        {
+          "id": "link-15",
+          "target": "column",
+          "top": [],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-16",
+          "target": "kpi",
+          "top": [
+            "column:his_enc_hdr.dsch_disp_cd",
+            "kpi:average_length_of_stay_days",
+            "table:his_enc_hdr",
+            "column:his_readm_lnk.idx_enc_id",
+            "table:his_dept_ward"
+          ],
+          "leaked": [],
+          "rank": 2
+        },
+        {
+          "id": "link-17",
+          "target": "kpi",
+          "top": [
+            "column:his_enc_hdr.dsch_disp_cd",
+            "table:his_readm_lnk",
+            "kpi:readmission_rate_30d_pct"
+          ],
+          "leaked": [],
+          "rank": 3
+        },
+        {
+          "id": "link-18",
+          "target": "kpi",
+          "top": [],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-19",
+          "target": "kpi",
+          "top": [],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-20",
+          "target": "kpi",
+          "top": [
+            "column:his_enc_hdr.pay_cls_cd",
+            "column:his_clm_hdr.payer_cd",
+            "column:his_proc_chg.cntr_adj_amt"
+          ],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-21",
+          "target": "kpi",
+          "top": [
+            "column:his_clm_hdr.payer_cd"
+          ],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-22",
+          "target": "kpi",
+          "top": [],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-23",
+          "target": "table",
+          "top": [],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-24",
+          "target": "table",
+          "top": [
+            "column:his_clm_hdr.bill_amt_usd",
+            "column:his_pat_mstr.is_test_pat",
+            "table:his_pat_mstr",
+            "table:his_proc_chg"
+          ],
+          "leaked": [],
+          "rank": 4
+        },
+        {
+          "id": "link-25",
+          "target": "table",
+          "top": [
+            "column:his_enc_hdr.dsch_disp_cd"
+          ],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-26",
+          "target": "table",
+          "top": [],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-27",
+          "target": "column",
+          "top": [
+            "column:his_diag_icd.icd10_desc",
+            "table:his_diag_icd"
+          ],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-28",
+          "target": "column",
+          "top": [
+            "column:his_enc_hdr.dsch_disp_cd",
+            "kpi:er_wait_time_p95_min"
+          ],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-29",
+          "target": "column",
+          "top": [
+            "column:his_clm_hdr.bill_amt_usd",
+            "column:his_enc_hdr.pay_cls_cd",
+            "table:his_clm_hdr",
+            "column:his_clm_hdr.payer_cd",
+            "table:his_proc_chg"
+          ],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-30",
+          "target": "column",
+          "top": [],
+          "leaked": [],
+          "rank": null
+        },
+        {
+          "id": "link-31",
+          "target": "rbac",
+          "top": [
+            "kpi:cac_payback_months"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-32",
+          "target": "rbac",
+          "top": [],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-33",
+          "target": "rbac",
+          "top": [
+            "column:tbl_org_acct_mstr.acct_nm",
+            "column:tbl_inv_ledg.svc_mth",
+            "column:tbl_org_acct_mstr.seg_cd",
+            "table:tbl_org_acct_mstr"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-34",
+          "target": "rbac",
+          "top": [
+            "table:his_pat_mstr",
+            "column:his_pat_mstr.pat_id",
+            "column:his_pat_mstr.is_test_pat",
+            "column:his_er_triage_log.prov_seen_ts",
+            "column:his_enc_hdr.pat_id"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 6
+        },
+        {
+          "id": "link-35",
+          "target": "rbac",
+          "top": [
+            "table:his_pat_mstr",
+            "column:his_pat_mstr.pat_id",
+            "column:his_pat_mstr.is_test_pat",
+            "column:his_enc_hdr.pat_id",
+            "column:his_pat_mstr.age_grp_cd"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-36",
+          "target": "rbac",
+          "top": [
+            "column:his_enc_hdr.pay_cls_cd"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 4
+        }
+      ]
+    },
+    "hashing_hybrid": {
+      "label": "BM25 + hashing vectors, keyword reranker (offline default)",
+      "recall_at_1": 0.1,
+      "recall_at_5": 0.36666666666666664,
+      "mrr_at_5": 0.19722222222222224,
+      "ndcg_at_5": 0.2394939644978184,
+      "by_target": {
+        "kpi": 0.4666666666666667,
+        "table": 0.2857142857142857,
+        "column": 0.25
+      },
+      "rbac_leak_rate": 0.0,
+      "auditor_finds_it_at_5": 5,
+      "latency_ms": {
+        "p50": 1.8427000013616635,
+        "p95": 2.478900001733564,
+        "samples": 108
+      },
+      "cases": [
+        {
+          "id": "link-01",
+          "target": "kpi",
+          "top": [
+            "column:tbl_sub_hdr_v2.strt_dt",
+            "column:tbl_fx_rt_dly.rt_dt",
+            "column:tbl_sub_hdr_v2.end_dt",
+            "kpi:mrr_usd",
+            "column:tbl_mkt_spnd_mth.spnd_mth"
+          ],
+          "leaked": [],
+          "rank": 4
+        },
+        {
+          "id": "link-02",
+          "target": "kpi",
+          "top": [
+            "kpi:net_revenue_retention",
+            "kpi:gross_logo_churn",
+            "table:tbl_sub_hdr_v2",
+            "column:tbl_pmt_evt_raw.amt_cents",
+            "column:tbl_supp_tkt_log.chnl_cd"
+          ],
+          "leaked": [],
+          "rank": 79
+        },
+        {
+          "id": "link-03",
+          "target": "kpi",
+          "top": [
+            "kpi:cac_payback_months",
+            "column:tbl_mkt_spnd_mth.spnd_amt_cents",
+            "table:tbl_mkt_spnd_mth",
+            "column:tbl_mkt_spnd_mth.ccy_cd",
+            "column:tbl_mkt_spnd_mth.spnd_mth"
+          ],
+          "leaked": [],
+          "rank": 6
+        },
+        {
+          "id": "link-04",
+          "target": "kpi",
+          "top": [
+            "kpi:arr_usd",
+            "column:tbl_mkt_spnd_mth.spnd_mth",
+            "column:tbl_inv_ledg.svc_mth",
+            "kpi:gross_margin_pct",
+            "column:tbl_plan_cat.list_prc_usd"
+          ],
+          "leaked": [],
+          "rank": 23
+        },
+        {
+          "id": "link-05",
+          "target": "kpi",
+          "top": [
+            "kpi:cac_payback_months",
+            "column:tbl_inv_ledg.inv_sts",
+            "column:tbl_supp_tkt_log.cls_ts",
+            "column:tbl_pmt_evt_raw.evt_sts",
+            "column:tbl_supp_tkt_log.opn_ts"
+          ],
+          "leaked": [],
+          "rank": 41
+        },
+        {
+          "id": "link-06",
+          "target": "kpi",
+          "top": [
+            "column:tbl_sub_hdr_v2.bill_frq_cd",
+            "table:tbl_inv_ledg",
+            "column:tbl_sub_hdr_v2.ccy_cd",
+            "column:tbl_sub_hdr_v2.rcr_amt_cents",
+            "column:tbl_sub_hdr_v2.seat_qty"
+          ],
+          "leaked": [],
+          "rank": 27
+        },
+        {
+          "id": "link-07",
+          "target": "kpi",
+          "top": [
+            "kpi:cac_payback_months",
+            "table:tbl_sub_hdr_v2",
+            "column:tbl_inv_ledg.is_del",
+            "column:tbl_supp_tkt_log.cls_ts",
+            "column:tbl_org_acct_mstr.is_del"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-08",
+          "target": "kpi",
+          "top": [
+            "column:tbl_org_acct_mstr.acct_typ",
+            "column:tbl_plan_cat.tier_cd",
+            "table:tbl_plan_cat",
+            "kpi:active_seats_by_tier",
+            "column:tbl_plan_cat.list_prc_usd"
+          ],
+          "leaked": [],
+          "rank": 4
+        },
+        {
+          "id": "link-09",
+          "target": "table",
+          "top": [
+            "column:tbl_org_acct_mstr.seg_cd",
+            "column:tbl_plan_cat.tier_cd",
+            "column:tbl_sub_hdr_v2.sts_cd",
+            "column:tbl_mkt_spnd_mth.chnl_cd",
+            "table:tbl_mkt_spnd_mth"
+          ],
+          "leaked": [],
+          "rank": 18
+        },
+        {
+          "id": "link-10",
+          "target": "table",
+          "top": [
+            "column:tbl_org_acct_mstr.acct_typ",
+            "column:tbl_usg_dly_agg.infra_cst_usd",
+            "table:tbl_supp_tkt_log",
+            "column:tbl_org_acct_mstr.ctry_cd",
+            "column:tbl_org_acct_mstr.seg_cd"
+          ],
+          "leaked": [],
+          "rank": 3
+        },
+        {
+          "id": "link-11",
+          "target": "table",
+          "top": [
+            "column:tbl_inv_ledg.svc_mth",
+            "column:tbl_plan_cat.tier_cd",
+            "column:tbl_plan_cat.list_prc_usd",
+            "column:tbl_inv_ledg.sub_id",
+            "column:tbl_inv_ledg.inv_sts"
+          ],
+          "leaked": [],
+          "rank": 32
+        },
+        {
+          "id": "link-12",
+          "target": "column",
+          "top": [
+            "column:tbl_usg_dly_agg.infra_cst_usd",
+            "column:tbl_org_acct_mstr.acct_nm",
+            "column:tbl_usg_dly_agg.acct_id",
+            "column:tbl_usg_dly_agg.api_call_cnt",
+            "column:tbl_usg_dly_agg.actv_usr_cnt"
+          ],
+          "leaked": [],
+          "rank": 17
+        },
+        {
+          "id": "link-13",
+          "target": "column",
+          "top": [
+            "column:tbl_usg_dly_agg.infra_cst_usd",
+            "column:tbl_sub_hdr_v2.end_dt",
+            "kpi:gross_margin_pct",
+            "kpi:active_seats_by_tier",
+            "table:tbl_usg_dly_agg"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-14",
+          "target": "column",
+          "top": [
+            "column:tbl_usg_dly_agg.usg_dt",
+            "column:tbl_fx_rt_dly.rt_dt",
+            "table:tbl_usg_dly_agg",
+            "column:tbl_usg_dly_agg.actv_usr_cnt",
+            "column:tbl_pmt_evt_raw.evt_dt"
+          ],
+          "leaked": [],
+          "rank": 18
+        },
+        {
+          "id": "link-15",
+          "target": "column",
+          "top": [
+            "column:tbl_org_acct_mstr.seg_cd",
+            "table:tbl_usg_dly_agg",
+            "table:tbl_supp_tkt_log",
+            "column:tbl_usg_dly_agg.actv_usr_cnt",
+            "column:tbl_supp_tkt_log.csat_scr"
+          ],
+          "leaked": [],
+          "rank": 22
+        },
+        {
+          "id": "link-16",
+          "target": "kpi",
+          "top": [
+            "column:his_enc_hdr.dsch_disp_cd",
+            "kpi:average_length_of_stay_days",
+            "table:his_enc_hdr",
+            "column:his_readm_lnk.idx_enc_id",
+            "table:his_readm_lnk"
+          ],
+          "leaked": [],
+          "rank": 2
+        },
+        {
+          "id": "link-17",
+          "target": "kpi",
+          "top": [
+            "column:his_enc_hdr.dsch_disp_cd",
+            "table:his_readm_lnk",
+            "kpi:readmission_rate_30d_pct",
+            "kpi:average_length_of_stay_days",
+            "column:his_pat_mstr.is_test_pat"
+          ],
+          "leaked": [],
+          "rank": 3
+        },
+        {
+          "id": "link-18",
+          "target": "kpi",
+          "top": [
+            "table:his_bed_census_dly",
+            "column:his_er_triage_log.arr_ts",
+            "column:his_bed_census_dly.census_dt",
+            "column:his_bed_census_dly.snap_cd",
+            "column:his_enc_hdr.dsch_ts"
+          ],
+          "leaked": [],
+          "rank": 24
+        },
+        {
+          "id": "link-19",
+          "target": "kpi",
+          "top": [
+            "kpi:readmission_rate_30d_pct",
+            "column:his_pat_mstr.rgst_dt",
+            "column:his_dept_ward.dept_typ_cd",
+            "column:his_enc_hdr.enc_typ",
+            "column:his_enc_hdr.dsch_disp_cd"
+          ],
+          "leaked": [],
+          "rank": 36
+        },
+        {
+          "id": "link-20",
+          "target": "kpi",
+          "top": [
+            "column:his_clm_hdr.payer_cd",
+            "column:his_enc_hdr.pay_cls_cd",
+            "column:his_proc_chg.cntr_adj_amt",
+            "column:his_clm_hdr.paid_amt_usd",
+            "column:his_clm_hdr.bill_amt_usd"
+          ],
+          "leaked": [],
+          "rank": 12
+        },
+        {
+          "id": "link-21",
+          "target": "kpi",
+          "top": [
+            "column:his_clm_hdr.payer_cd",
+            "kpi:net_revenue_per_encounter_usd",
+            "column:his_enc_hdr.pay_cls_cd",
+            "column:his_clm_hdr.bill_amt_usd",
+            "column:his_clm_hdr.paid_amt_usd"
+          ],
+          "leaked": [],
+          "rank": 2
+        },
+        {
+          "id": "link-22",
+          "target": "kpi",
+          "top": [
+            "column:his_enc_hdr.enc_id",
+            "kpi:encounter_volume_by_dept",
+            "column:his_enc_hdr.pat_id",
+            "column:his_enc_hdr.dept_id",
+            "column:his_readm_lnk.readm_enc_id"
+          ],
+          "leaked": [],
+          "rank": 2
+        },
+        {
+          "id": "link-23",
+          "target": "table",
+          "top": [
+            "column:his_er_triage_log.trg_id",
+            "column:his_enc_hdr.enc_typ",
+            "table:his_readm_lnk",
+            "column:his_dept_ward.dept_typ_cd",
+            "column:his_pat_mstr.is_test_pat"
+          ],
+          "leaked": [],
+          "rank": 36
+        },
+        {
+          "id": "link-24",
+          "target": "table",
+          "top": [
+            "column:his_clm_hdr.bill_amt_usd",
+            "column:his_pat_mstr.is_test_pat",
+            "table:his_pat_mstr",
+            "table:his_proc_chg",
+            "kpi:readmission_rate_30d_pct"
+          ],
+          "leaked": [],
+          "rank": 4
+        },
+        {
+          "id": "link-25",
+          "target": "table",
+          "top": [
+            "column:his_enc_hdr.dsch_disp_cd",
+            "column:his_clm_hdr.bill_amt_usd",
+            "column:his_clm_hdr.paid_amt_usd",
+            "kpi:net_revenue_per_encounter_usd",
+            "column:his_dept_ward.dept_typ_cd"
+          ],
+          "leaked": [],
+          "rank": 33
+        },
+        {
+          "id": "link-26",
+          "target": "table",
+          "top": [
+            "column:his_enc_hdr.enc_id",
+            "kpi:encounter_volume_by_dept",
+            "column:his_enc_hdr.pay_cls_cd",
+            "column:his_enc_hdr.enc_sts",
+            "column:his_enc_hdr.pat_id"
+          ],
+          "leaked": [],
+          "rank": 25
+        },
+        {
+          "id": "link-27",
+          "target": "column",
+          "top": [
+            "column:his_diag_icd.icd10_desc",
+            "table:his_diag_icd",
+            "kpi:readmission_rate_30d_pct",
+            "column:his_pat_mstr.is_test_pat",
+            "column:his_enc_hdr.pay_cls_cd"
+          ],
+          "leaked": [],
+          "rank": 35
+        },
+        {
+          "id": "link-28",
+          "target": "column",
+          "top": [
+            "column:his_enc_hdr.dsch_disp_cd",
+            "kpi:er_wait_time_p95_min",
+            "column:his_enc_hdr.dsch_ts",
+            "column:his_enc_hdr.adm_ts",
+            "kpi:average_length_of_stay_days"
+          ],
+          "leaked": [],
+          "rank": 18
+        },
+        {
+          "id": "link-29",
+          "target": "column",
+          "top": [
+            "column:his_clm_hdr.bill_amt_usd",
+            "column:his_enc_hdr.pay_cls_cd",
+            "table:his_clm_hdr",
+            "table:his_proc_chg",
+            "column:his_clm_hdr.payer_cd"
+          ],
+          "leaked": [],
+          "rank": 40
+        },
+        {
+          "id": "link-30",
+          "target": "column",
+          "top": [
+            "column:his_pat_mstr.age_grp_cd",
+            "kpi:average_length_of_stay_days",
+            "column:his_enc_hdr.pay_cls_cd",
+            "kpi:readmission_rate_30d_pct",
+            "kpi:er_wait_time_p95_min"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-31",
+          "target": "rbac",
+          "top": [
+            "kpi:cac_payback_months",
+            "column:tbl_usg_dly_agg.infra_cst_usd",
+            "column:tbl_plan_cat.plan_cd",
+            "column:tbl_sub_hdr_v2.plan_cd",
+            "column:tbl_pmt_evt_raw.ext_evt_id"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-32",
+          "target": "rbac",
+          "top": [
+            "column:tbl_org_acct_mstr.is_del",
+            "table:tbl_supp_tkt_log",
+            "table:tbl_org_acct_mstr",
+            "column:tbl_org_acct_mstr.acct_nm",
+            "column:tbl_org_acct_mstr.acct_typ"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-33",
+          "target": "rbac",
+          "top": [
+            "column:tbl_inv_ledg.svc_mth",
+            "column:tbl_org_acct_mstr.acct_nm",
+            "column:tbl_org_acct_mstr.seg_cd",
+            "table:tbl_org_acct_mstr",
+            "table:tbl_supp_tkt_log"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-34",
+          "target": "rbac",
+          "top": [
+            "table:his_pat_mstr",
+            "column:his_pat_mstr.pat_id",
+            "column:his_pat_mstr.is_test_pat",
+            "column:his_enc_hdr.pat_id",
+            "column:his_er_triage_log.prov_seen_ts"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 9
+        },
+        {
+          "id": "link-35",
+          "target": "rbac",
+          "top": [
+            "table:his_pat_mstr",
+            "column:his_pat_mstr.pat_id",
+            "column:his_pat_mstr.is_test_pat",
+            "column:his_enc_hdr.pat_id",
+            "column:his_readm_lnk.pat_id"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-36",
+          "target": "rbac",
+          "top": [
+            "column:his_enc_hdr.pay_cls_cd",
+            "column:his_enc_hdr.enc_sts",
+            "column:his_bed_census_dly.occ_bed_cnt",
+            "column:his_bed_census_dly.blk_bed_cnt",
+            "column:his_bed_census_dly.census_dt"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 4
+        }
+      ]
+    },
+    "bge_dense": {
+      "label": "BGE vectors only",
+      "recall_at_1": 0.4,
+      "recall_at_5": 0.5333333333333333,
+      "mrr_at_5": 0.44277777777777777,
+      "ndcg_at_5": 0.46494863729597974,
+      "by_target": {
+        "kpi": 0.3333333333333333,
+        "table": 0.8571428571428571,
+        "column": 0.625
+      },
+      "rbac_leak_rate": 0.0,
+      "auditor_finds_it_at_5": 6,
+      "latency_ms": {
+        "p50": 7.390749999103718,
+        "p95": 8.800200001132907,
+        "samples": 108
+      },
+      "cases": [
+        {
+          "id": "link-01",
+          "target": "kpi",
+          "top": [
+            "column:tbl_sub_hdr_v2.rcr_amt_cents",
+            "table:tbl_sub_hdr_v2",
+            "column:tbl_usg_dly_agg.actv_usr_cnt",
+            "column:tbl_sub_hdr_v2.bill_frq_cd",
+            "column:tbl_sub_hdr_v2.strt_dt"
+          ],
+          "leaked": [],
+          "rank": 11
+        },
+        {
+          "id": "link-02",
+          "target": "kpi",
+          "top": [
+            "table:tbl_sub_hdr_v2",
+            "column:tbl_pmt_evt_raw.recv_ts",
+            "column:tbl_mkt_spnd_mth.spnd_amt_cents",
+            "column:tbl_plan_cat.list_prc_usd",
+            "column:tbl_sub_hdr_v2.end_dt"
+          ],
+          "leaked": [],
+          "rank": 64
+        },
+        {
+          "id": "link-03",
+          "target": "kpi",
+          "top": [
+            "column:tbl_mkt_spnd_mth.ccy_cd",
+            "column:tbl_mkt_spnd_mth.spnd_amt_cents",
+            "table:tbl_usg_dly_agg",
+            "column:tbl_pmt_evt_raw.recv_ts",
+            "column:tbl_fx_rt_dly.ccy_cd"
+          ],
+          "leaked": [],
+          "rank": 6
+        },
+        {
+          "id": "link-04",
+          "target": "kpi",
+          "top": [
+            "column:tbl_supp_tkt_log.chnl_cd",
+            "column:tbl_supp_tkt_log.csat_scr",
+            "column:tbl_supp_tkt_log.cls_ts",
+            "table:tbl_supp_tkt_log",
+            "column:tbl_mkt_spnd_mth.chnl_cd"
+          ],
+          "leaked": [],
+          "rank": 15
+        },
+        {
+          "id": "link-05",
+          "target": "kpi",
+          "top": [
+            "kpi:net_cash_collected_usd",
+            "column:tbl_pmt_evt_raw.recv_ts",
+            "column:tbl_org_acct_mstr.is_del",
+            "kpi:cac_payback_months",
+            "column:tbl_mkt_spnd_mth.ccy_cd"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-06",
+          "target": "kpi",
+          "top": [
+            "column:tbl_sub_hdr_v2.ccy_cd",
+            "column:tbl_usg_dly_agg.infra_cst_usd",
+            "kpi:net_cash_collected_usd",
+            "column:tbl_sub_hdr_v2.rcr_amt_cents",
+            "column:tbl_pmt_evt_raw.amt_cents"
+          ],
+          "leaked": [],
+          "rank": 18
+        },
+        {
+          "id": "link-07",
+          "target": "kpi",
+          "top": [
+            "kpi:cac_payback_months",
+            "column:tbl_pmt_evt_raw.recv_ts",
+            "column:tbl_mkt_spnd_mth.ccy_cd",
+            "column:tbl_pmt_evt_raw.evt_sts",
+            "column:tbl_mkt_spnd_mth.spnd_amt_cents"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-08",
+          "target": "kpi",
+          "top": [
+            "column:tbl_sub_hdr_v2.rcr_amt_cents",
+            "column:tbl_sub_hdr_v2.ccy_cd",
+            "column:tbl_sub_hdr_v2.bill_frq_cd",
+            "column:tbl_plan_cat.list_prc_usd",
+            "column:tbl_pmt_evt_raw.amt_cents"
+          ],
+          "leaked": [],
+          "rank": 14
+        },
+        {
+          "id": "link-09",
+          "target": "table",
+          "top": [
+            "column:tbl_org_acct_mstr.ind_cd",
+            "column:tbl_org_acct_mstr.rgn_cd",
+            "column:tbl_org_acct_mstr.seg_cd",
+            "column:tbl_org_acct_mstr.acct_nm",
+            "column:tbl_mkt_spnd_mth.chnl_cd"
+          ],
+          "leaked": [],
+          "rank": 4
+        },
+        {
+          "id": "link-10",
+          "target": "table",
+          "top": [
+            "column:tbl_supp_tkt_log.chnl_cd",
+            "column:tbl_supp_tkt_log.tkt_id",
+            "table:tbl_supp_tkt_log",
+            "column:tbl_supp_tkt_log.cls_ts",
+            "column:tbl_supp_tkt_log.sts_cd"
+          ],
+          "leaked": [],
+          "rank": 3
+        },
+        {
+          "id": "link-11",
+          "target": "table",
+          "top": [
+            "column:tbl_fx_rt_dly.usd_rt",
+            "table:tbl_fx_rt_dly",
+            "column:tbl_plan_cat.list_prc_usd",
+            "column:tbl_fx_rt_dly.ccy_cd",
+            "kpi:net_cash_collected_usd"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-12",
+          "target": "column",
+          "top": [
+            "column:tbl_supp_tkt_log.csat_scr",
+            "column:tbl_supp_tkt_log.chnl_cd",
+            "column:tbl_supp_tkt_log.sts_cd",
+            "table:tbl_supp_tkt_log",
+            "column:tbl_supp_tkt_log.acct_id"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-13",
+          "target": "column",
+          "top": [
+            "column:tbl_usg_dly_agg.infra_cst_usd",
+            "column:tbl_sub_hdr_v2.ccy_cd",
+            "table:tbl_sub_hdr_v2",
+            "table:tbl_usg_dly_agg",
+            "table:tbl_pmt_evt_raw"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-14",
+          "target": "column",
+          "top": [
+            "column:tbl_org_acct_mstr.crt_dt",
+            "column:tbl_sub_hdr_v2.strt_dt",
+            "table:tbl_usg_dly_agg",
+            "column:tbl_usg_dly_agg.actv_usr_cnt",
+            "column:tbl_pmt_evt_raw.evt_dt"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-15",
+          "target": "column",
+          "top": [
+            "column:tbl_usg_dly_agg.actv_usr_cnt",
+            "table:tbl_supp_tkt_log",
+            "column:tbl_supp_tkt_log.opn_ts",
+            "column:tbl_supp_tkt_log.chnl_cd",
+            "column:tbl_supp_tkt_log.csat_scr"
+          ],
+          "leaked": [],
+          "rank": 15
+        },
+        {
+          "id": "link-16",
+          "target": "kpi",
+          "top": [
+            "kpi:average_length_of_stay_days",
+            "column:his_enc_hdr.dsch_disp_cd",
+            "column:his_enc_hdr.dsch_ts",
+            "kpi:bed_occupancy_rate_pct",
+            "kpi:readmission_rate_30d_pct"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-17",
+          "target": "kpi",
+          "top": [
+            "column:his_enc_hdr.dsch_disp_cd",
+            "column:his_readm_lnk.gap_days",
+            "column:his_enc_hdr.dsch_ts",
+            "column:his_enc_hdr.adm_ts",
+            "column:his_er_triage_log.arr_ts"
+          ],
+          "leaked": [],
+          "rank": 12
+        },
+        {
+          "id": "link-18",
+          "target": "kpi",
+          "top": [
+            "kpi:bed_occupancy_rate_pct",
+            "kpi:average_length_of_stay_days",
+            "column:his_bed_census_dly.snap_cd",
+            "table:his_bed_census_dly",
+            "column:his_dept_ward.lic_bed_cnt"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-19",
+          "target": "kpi",
+          "top": [
+            "kpi:er_wait_time_p95_min",
+            "column:his_er_triage_log.prov_seen_ts",
+            "kpi:readmission_rate_30d_pct",
+            "column:his_enc_hdr.adm_ts",
+            "kpi:average_length_of_stay_days"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-20",
+          "target": "kpi",
+          "top": [
+            "column:his_clm_hdr.payer_cd",
+            "column:his_proc_chg.cntr_adj_amt",
+            "column:his_clm_hdr.bill_amt_usd",
+            "column:his_clm_hdr.paid_amt_usd",
+            "column:his_clm_hdr.dnl_rsn_cd"
+          ],
+          "leaked": [],
+          "rank": 9
+        },
+        {
+          "id": "link-21",
+          "target": "kpi",
+          "top": [
+            "column:his_clm_hdr.paid_amt_usd",
+            "table:his_clm_hdr",
+            "column:his_clm_hdr.payer_cd",
+            "column:his_clm_hdr.clm_sts",
+            "column:his_enc_hdr.pay_cls_cd"
+          ],
+          "leaked": [],
+          "rank": 8
+        },
+        {
+          "id": "link-22",
+          "target": "kpi",
+          "top": [
+            "column:his_dept_ward.dept_typ_cd",
+            "kpi:er_wait_time_p95_min",
+            "table:his_enc_hdr",
+            "table:his_dept_ward",
+            "table:his_er_triage_log"
+          ],
+          "leaked": [],
+          "rank": 7
+        },
+        {
+          "id": "link-23",
+          "target": "table",
+          "top": [
+            "column:his_diag_icd.icd10_desc",
+            "table:his_diag_icd",
+            "table:his_pat_mstr",
+            "column:his_dept_ward.dept_typ_cd",
+            "column:his_diag_icd.icd10_cd"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-24",
+          "target": "table",
+          "top": [
+            "column:his_clm_hdr.bill_amt_usd",
+            "table:his_proc_chg",
+            "column:his_clm_hdr.paid_amt_usd",
+            "column:his_proc_chg.proc_cd",
+            "column:his_proc_chg.chg_id"
+          ],
+          "leaked": [],
+          "rank": 2
+        },
+        {
+          "id": "link-25",
+          "target": "table",
+          "top": [
+            "column:his_enc_hdr.dsch_disp_cd",
+            "column:his_enc_hdr.enc_sts",
+            "column:his_enc_hdr.dsch_ts",
+            "column:his_readm_lnk.idx_enc_id",
+            "column:his_readm_lnk.gap_days"
+          ],
+          "leaked": [],
+          "rank": 9
+        },
+        {
+          "id": "link-26",
+          "target": "table",
+          "top": [
+            "kpi:bed_occupancy_rate_pct",
+            "column:his_bed_census_dly.snap_cd",
+            "table:his_bed_census_dly",
+            "column:his_bed_census_dly.occ_bed_cnt",
+            "column:his_dept_ward.lic_bed_cnt"
+          ],
+          "leaked": [],
+          "rank": 5
+        },
+        {
+          "id": "link-27",
+          "target": "column",
+          "top": [
+            "kpi:er_wait_time_p95_min",
+            "kpi:average_length_of_stay_days",
+            "column:his_er_triage_log.enc_id",
+            "column:his_enc_hdr.dsch_disp_cd",
+            "column:his_enc_hdr.enc_typ"
+          ],
+          "leaked": [],
+          "rank": 6
+        },
+        {
+          "id": "link-28",
+          "target": "column",
+          "top": [
+            "column:his_enc_hdr.dsch_disp_cd",
+            "column:his_enc_hdr.dsch_ts",
+            "column:his_enc_hdr.enc_sts",
+            "column:his_er_triage_log.prov_seen_ts",
+            "table:his_enc_hdr"
+          ],
+          "leaked": [],
+          "rank": 11
+        },
+        {
+          "id": "link-29",
+          "target": "column",
+          "top": [
+            "column:his_clm_hdr.dnl_rsn_cd",
+            "column:his_clm_hdr.bill_amt_usd",
+            "table:his_proc_chg",
+            "column:his_proc_chg.cntr_adj_amt",
+            "table:his_clm_hdr"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-30",
+          "target": "column",
+          "top": [
+            "column:his_pat_mstr.age_grp_cd",
+            "column:his_pat_mstr.sex_cd",
+            "column:his_pat_mstr.pat_id",
+            "table:his_pat_mstr",
+            "column:his_enc_hdr.dsch_disp_cd"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-31",
+          "target": "rbac",
+          "top": [
+            "kpi:cac_payback_months",
+            "column:tbl_org_acct_mstr.acct_typ",
+            "column:tbl_org_acct_mstr.acct_nm",
+            "column:tbl_org_acct_mstr.ind_cd",
+            "kpi:gross_margin_pct"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-32",
+          "target": "rbac",
+          "top": [
+            "column:tbl_usg_dly_agg.infra_cst_usd",
+            "column:tbl_usg_dly_agg.actv_usr_cnt",
+            "table:tbl_usg_dly_agg",
+            "column:tbl_org_acct_mstr.rgn_cd",
+            "column:tbl_usg_dly_agg.acct_id"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-33",
+          "target": "rbac",
+          "top": [
+            "column:tbl_org_acct_mstr.acct_nm",
+            "column:tbl_org_acct_mstr.acct_typ",
+            "column:tbl_org_acct_mstr.rgn_cd",
+            "column:tbl_org_acct_mstr.ind_cd",
+            "column:tbl_org_acct_mstr.ctry_cd"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-34",
+          "target": "rbac",
+          "top": [
+            "table:his_pat_mstr",
+            "column:his_enc_hdr.dsch_disp_cd",
+            "column:his_pat_mstr.age_grp_cd",
+            "column:his_pat_mstr.sex_cd",
+            "column:his_pat_mstr.pat_id"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-35",
+          "target": "rbac",
+          "top": [
+            "column:his_pat_mstr.sex_cd",
+            "table:his_pat_mstr",
+            "column:his_pat_mstr.pat_id",
+            "column:his_pat_mstr.is_test_pat",
+            "column:his_enc_hdr.pat_id"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-36",
+          "target": "rbac",
+          "top": [
+            "column:his_enc_hdr.pay_cls_cd",
+            "table:his_enc_hdr",
+            "table:his_bed_census_dly",
+            "kpi:average_length_of_stay_days",
+            "column:his_enc_hdr.dsch_disp_cd"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 2
+        }
+      ]
+    },
+    "bge_hybrid": {
+      "label": "BM25 + BGE vectors",
+      "recall_at_1": 0.3,
+      "recall_at_5": 0.6,
+      "mrr_at_5": 0.39222222222222225,
+      "ndcg_at_5": 0.4427923681664442,
+      "by_target": {
+        "kpi": 0.5333333333333333,
+        "table": 0.8571428571428571,
+        "column": 0.5
+      },
+      "rbac_leak_rate": 0.0,
+      "auditor_finds_it_at_5": 6,
+      "latency_ms": {
+        "p50": 7.573950000733021,
+        "p95": 9.4941999996081,
+        "samples": 108
+      },
+      "cases": [
+        {
+          "id": "link-01",
+          "target": "kpi",
+          "top": [
+            "column:tbl_sub_hdr_v2.strt_dt",
+            "column:tbl_usg_dly_agg.actv_usr_cnt",
+            "column:tbl_usg_dly_agg.usg_dt",
+            "column:tbl_sub_hdr_v2.end_dt",
+            "column:tbl_mkt_spnd_mth.spnd_mth"
+          ],
+          "leaked": [],
+          "rank": 6
+        },
+        {
+          "id": "link-02",
+          "target": "kpi",
+          "top": [
+            "table:tbl_sub_hdr_v2",
+            "kpi:gross_logo_churn",
+            "kpi:net_revenue_retention",
+            "column:tbl_pmt_evt_raw.recv_ts",
+            "column:tbl_mkt_spnd_mth.spnd_amt_cents"
+          ],
+          "leaked": [],
+          "rank": 64
+        },
+        {
+          "id": "link-03",
+          "target": "kpi",
+          "top": [
+            "column:tbl_mkt_spnd_mth.ccy_cd",
+            "column:tbl_mkt_spnd_mth.spnd_amt_cents",
+            "table:tbl_mkt_spnd_mth",
+            "kpi:net_revenue_retention",
+            "kpi:cac_payback_months"
+          ],
+          "leaked": [],
+          "rank": 4
+        },
+        {
+          "id": "link-04",
+          "target": "kpi",
+          "top": [
+            "column:tbl_sub_hdr_v2.sts_cd",
+            "table:tbl_mkt_spnd_mth",
+            "kpi:cac_payback_months",
+            "column:tbl_inv_ledg.svc_mth",
+            "column:tbl_mkt_spnd_mth.spnd_mth"
+          ],
+          "leaked": [],
+          "rank": 25
+        },
+        {
+          "id": "link-05",
+          "target": "kpi",
+          "top": [
+            "kpi:cac_payback_months",
+            "kpi:net_cash_collected_usd",
+            "column:tbl_pmt_evt_raw.recv_ts",
+            "column:tbl_org_acct_mstr.is_del",
+            "column:tbl_mkt_spnd_mth.ccy_cd"
+          ],
+          "leaked": [],
+          "rank": 2
+        },
+        {
+          "id": "link-06",
+          "target": "kpi",
+          "top": [
+            "column:tbl_sub_hdr_v2.ccy_cd",
+            "column:tbl_sub_hdr_v2.rcr_amt_cents",
+            "column:tbl_sub_hdr_v2.seat_qty",
+            "column:tbl_sub_hdr_v2.bill_frq_cd",
+            "table:tbl_inv_ledg"
+          ],
+          "leaked": [],
+          "rank": 24
+        },
+        {
+          "id": "link-07",
+          "target": "kpi",
+          "top": [
+            "kpi:cac_payback_months",
+            "table:tbl_sub_hdr_v2",
+            "column:tbl_pmt_evt_raw.recv_ts",
+            "column:tbl_mkt_spnd_mth.ccy_cd",
+            "column:tbl_pmt_evt_raw.evt_sts"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-08",
+          "target": "kpi",
+          "top": [
+            "column:tbl_plan_cat.list_prc_usd",
+            "table:tbl_plan_cat",
+            "column:tbl_org_acct_mstr.acct_typ",
+            "kpi:active_seats_by_tier",
+            "column:tbl_plan_cat.tier_cd"
+          ],
+          "leaked": [],
+          "rank": 4
+        },
+        {
+          "id": "link-09",
+          "target": "table",
+          "top": [
+            "column:tbl_org_acct_mstr.seg_cd",
+            "column:tbl_plan_cat.tier_cd",
+            "column:tbl_org_acct_mstr.ind_cd",
+            "column:tbl_org_acct_mstr.rgn_cd",
+            "column:tbl_org_acct_mstr.acct_nm"
+          ],
+          "leaked": [],
+          "rank": 5
+        },
+        {
+          "id": "link-10",
+          "target": "table",
+          "top": [
+            "column:tbl_supp_tkt_log.chnl_cd",
+            "column:tbl_supp_tkt_log.tkt_id",
+            "table:tbl_supp_tkt_log",
+            "column:tbl_supp_tkt_log.cls_ts",
+            "column:tbl_supp_tkt_log.sts_cd"
+          ],
+          "leaked": [],
+          "rank": 3
+        },
+        {
+          "id": "link-11",
+          "target": "table",
+          "top": [
+            "column:tbl_fx_rt_dly.usd_rt",
+            "table:tbl_fx_rt_dly",
+            "column:tbl_plan_cat.list_prc_usd",
+            "column:tbl_fx_rt_dly.ccy_cd",
+            "kpi:net_cash_collected_usd"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-12",
+          "target": "column",
+          "top": [
+            "column:tbl_supp_tkt_log.csat_scr",
+            "column:tbl_supp_tkt_log.chnl_cd",
+            "column:tbl_supp_tkt_log.sts_cd",
+            "table:tbl_supp_tkt_log",
+            "column:tbl_supp_tkt_log.acct_id"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-13",
+          "target": "column",
+          "top": [
+            "column:tbl_usg_dly_agg.infra_cst_usd",
+            "table:tbl_usg_dly_agg",
+            "kpi:mrr_usd",
+            "kpi:arr_usd",
+            "kpi:active_seats_by_tier"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-14",
+          "target": "column",
+          "top": [
+            "column:tbl_sub_hdr_v2.strt_dt",
+            "table:tbl_usg_dly_agg",
+            "column:tbl_usg_dly_agg.usg_dt",
+            "column:tbl_pmt_evt_raw.evt_dt",
+            "column:tbl_org_acct_mstr.crt_dt"
+          ],
+          "leaked": [],
+          "rank": 5
+        },
+        {
+          "id": "link-15",
+          "target": "column",
+          "top": [
+            "column:tbl_usg_dly_agg.actv_usr_cnt",
+            "table:tbl_supp_tkt_log",
+            "column:tbl_supp_tkt_log.opn_ts",
+            "column:tbl_supp_tkt_log.chnl_cd",
+            "column:tbl_supp_tkt_log.csat_scr"
+          ],
+          "leaked": [],
+          "rank": 15
+        },
+        {
+          "id": "link-16",
+          "target": "kpi",
+          "top": [
+            "kpi:average_length_of_stay_days",
+            "column:his_enc_hdr.dsch_disp_cd",
+            "table:his_enc_hdr",
+            "kpi:readmission_rate_30d_pct",
+            "kpi:er_wait_time_p95_min"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-17",
+          "target": "kpi",
+          "top": [
+            "column:his_enc_hdr.dsch_disp_cd",
+            "table:his_readm_lnk",
+            "kpi:readmission_rate_30d_pct",
+            "column:his_readm_lnk.gap_days",
+            "column:his_enc_hdr.dsch_ts"
+          ],
+          "leaked": [],
+          "rank": 3
+        },
+        {
+          "id": "link-18",
+          "target": "kpi",
+          "top": [
+            "kpi:bed_occupancy_rate_pct",
+            "kpi:average_length_of_stay_days",
+            "column:his_bed_census_dly.snap_cd",
+            "table:his_bed_census_dly",
+            "column:his_dept_ward.lic_bed_cnt"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-19",
+          "target": "kpi",
+          "top": [
+            "kpi:er_wait_time_p95_min",
+            "column:his_er_triage_log.prov_seen_ts",
+            "kpi:readmission_rate_30d_pct",
+            "column:his_enc_hdr.adm_ts",
+            "kpi:average_length_of_stay_days"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-20",
+          "target": "kpi",
+          "top": [
+            "column:his_clm_hdr.payer_cd",
+            "column:his_proc_chg.cntr_adj_amt",
+            "column:his_enc_hdr.pay_cls_cd",
+            "column:his_clm_hdr.bill_amt_usd",
+            "column:his_clm_hdr.paid_amt_usd"
+          ],
+          "leaked": [],
+          "rank": 9
+        },
+        {
+          "id": "link-21",
+          "target": "kpi",
+          "top": [
+            "column:his_clm_hdr.payer_cd",
+            "column:his_clm_hdr.paid_amt_usd",
+            "table:his_clm_hdr",
+            "column:his_clm_hdr.clm_sts",
+            "column:his_enc_hdr.pay_cls_cd"
+          ],
+          "leaked": [],
+          "rank": 8
+        },
+        {
+          "id": "link-22",
+          "target": "kpi",
+          "top": [
+            "column:his_dept_ward.dept_typ_cd",
+            "kpi:er_wait_time_p95_min",
+            "table:his_enc_hdr",
+            "table:his_dept_ward",
+            "table:his_er_triage_log"
+          ],
+          "leaked": [],
+          "rank": 7
+        },
+        {
+          "id": "link-23",
+          "target": "table",
+          "top": [
+            "column:his_diag_icd.icd10_desc",
+            "table:his_diag_icd",
+            "table:his_pat_mstr",
+            "column:his_dept_ward.dept_typ_cd",
+            "column:his_diag_icd.icd10_cd"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-24",
+          "target": "table",
+          "top": [
+            "column:his_clm_hdr.bill_amt_usd",
+            "table:his_proc_chg",
+            "column:his_pat_mstr.is_test_pat",
+            "table:his_pat_mstr",
+            "column:his_clm_hdr.paid_amt_usd"
+          ],
+          "leaked": [],
+          "rank": 2
+        },
+        {
+          "id": "link-25",
+          "target": "table",
+          "top": [
+            "column:his_enc_hdr.dsch_disp_cd",
+            "column:his_enc_hdr.enc_sts",
+            "column:his_enc_hdr.dsch_ts",
+            "column:his_readm_lnk.idx_enc_id",
+            "column:his_readm_lnk.gap_days"
+          ],
+          "leaked": [],
+          "rank": 9
+        },
+        {
+          "id": "link-26",
+          "target": "table",
+          "top": [
+            "kpi:bed_occupancy_rate_pct",
+            "column:his_bed_census_dly.snap_cd",
+            "table:his_bed_census_dly",
+            "column:his_bed_census_dly.occ_bed_cnt",
+            "column:his_dept_ward.lic_bed_cnt"
+          ],
+          "leaked": [],
+          "rank": 5
+        },
+        {
+          "id": "link-27",
+          "target": "column",
+          "top": [
+            "table:his_diag_icd",
+            "column:his_diag_icd.icd10_desc",
+            "kpi:er_wait_time_p95_min",
+            "kpi:average_length_of_stay_days",
+            "column:his_er_triage_log.enc_id"
+          ],
+          "leaked": [],
+          "rank": 8
+        },
+        {
+          "id": "link-28",
+          "target": "column",
+          "top": [
+            "column:his_enc_hdr.dsch_disp_cd",
+            "kpi:er_wait_time_p95_min",
+            "column:his_enc_hdr.dsch_ts",
+            "column:his_enc_hdr.enc_sts",
+            "column:his_er_triage_log.prov_seen_ts"
+          ],
+          "leaked": [],
+          "rank": 11
+        },
+        {
+          "id": "link-29",
+          "target": "column",
+          "top": [
+            "column:his_clm_hdr.bill_amt_usd",
+            "table:his_clm_hdr",
+            "table:his_proc_chg",
+            "column:his_clm_hdr.payer_cd",
+            "column:his_enc_hdr.pay_cls_cd"
+          ],
+          "leaked": [],
+          "rank": 6
+        },
+        {
+          "id": "link-30",
+          "target": "column",
+          "top": [
+            "column:his_pat_mstr.age_grp_cd",
+            "column:his_pat_mstr.sex_cd",
+            "column:his_pat_mstr.pat_id",
+            "table:his_pat_mstr",
+            "column:his_enc_hdr.dsch_disp_cd"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-31",
+          "target": "rbac",
+          "top": [
+            "kpi:cac_payback_months",
+            "column:tbl_org_acct_mstr.acct_typ",
+            "column:tbl_org_acct_mstr.acct_nm",
+            "column:tbl_org_acct_mstr.ind_cd",
+            "kpi:gross_margin_pct"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-32",
+          "target": "rbac",
+          "top": [
+            "column:tbl_usg_dly_agg.infra_cst_usd",
+            "column:tbl_usg_dly_agg.actv_usr_cnt",
+            "table:tbl_usg_dly_agg",
+            "column:tbl_org_acct_mstr.rgn_cd",
+            "column:tbl_usg_dly_agg.acct_id"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-33",
+          "target": "rbac",
+          "top": [
+            "column:tbl_org_acct_mstr.acct_nm",
+            "column:tbl_org_acct_mstr.seg_cd",
+            "column:tbl_inv_ledg.svc_mth",
+            "table:tbl_org_acct_mstr",
+            "column:tbl_org_acct_mstr.acct_typ"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-34",
+          "target": "rbac",
+          "top": [
+            "table:his_pat_mstr",
+            "column:his_pat_mstr.pat_id",
+            "column:his_pat_mstr.age_grp_cd",
+            "column:his_pat_mstr.is_test_pat",
+            "column:his_enc_hdr.pat_id"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 2
+        },
+        {
+          "id": "link-35",
+          "target": "rbac",
+          "top": [
+            "table:his_pat_mstr",
+            "column:his_pat_mstr.pat_id",
+            "column:his_pat_mstr.is_test_pat",
+            "column:his_pat_mstr.sex_cd",
+            "column:his_enc_hdr.pat_id"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-36",
+          "target": "rbac",
+          "top": [
+            "column:his_enc_hdr.pay_cls_cd",
+            "table:his_enc_hdr",
+            "table:his_bed_census_dly",
+            "kpi:average_length_of_stay_days",
+            "column:his_enc_hdr.dsch_disp_cd"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 2
+        }
+      ]
+    },
+    "bge_cross_encoder": {
+      "label": "BM25 + BGE vectors, cross-encoder on the best 20",
+      "recall_at_1": 0.36666666666666664,
+      "recall_at_5": 0.7333333333333333,
+      "mrr_at_5": 0.4855555555555556,
+      "ndcg_at_5": 0.5465639412586261,
+      "by_target": {
+        "kpi": 0.6666666666666666,
+        "table": 0.8571428571428571,
+        "column": 0.75
+      },
+      "rbac_leak_rate": 0.0,
+      "auditor_finds_it_at_5": 6,
+      "latency_ms": {
+        "p50": 94.8769499991613,
+        "p95": 117.33950000052573,
+        "samples": 108
+      },
+      "cases": [
+        {
+          "id": "link-01",
+          "target": "kpi",
+          "top": [
+            "kpi:mrr_usd",
+            "kpi:active_seats_by_tier",
+            "table:tbl_sub_hdr_v2",
+            "column:tbl_sub_hdr_v2.strt_dt",
+            "column:tbl_usg_dly_agg.actv_usr_cnt"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-02",
+          "target": "kpi",
+          "top": [
+            "table:tbl_sub_hdr_v2",
+            "kpi:cac_payback_months",
+            "kpi:net_revenue_retention",
+            "column:tbl_plan_cat.plan_cd",
+            "column:tbl_sub_hdr_v2.plan_cd"
+          ],
+          "leaked": [],
+          "rank": 64
+        },
+        {
+          "id": "link-03",
+          "target": "kpi",
+          "top": [
+            "kpi:net_revenue_retention",
+            "kpi:cac_payback_months",
+            "kpi:gross_logo_churn",
+            "column:tbl_mkt_spnd_mth.ccy_cd",
+            "column:tbl_mkt_spnd_mth.spnd_amt_cents"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-04",
+          "target": "kpi",
+          "top": [
+            "kpi:cac_payback_months",
+            "kpi:arr_usd",
+            "kpi:mrr_usd",
+            "kpi:net_revenue_retention",
+            "column:tbl_inv_ledg.svc_mth"
+          ],
+          "leaked": [],
+          "rank": 25
+        },
+        {
+          "id": "link-05",
+          "target": "kpi",
+          "top": [
+            "kpi:cac_payback_months",
+            "column:tbl_pmt_evt_raw.recv_ts",
+            "kpi:net_cash_collected_usd",
+            "column:tbl_pmt_evt_raw.ccy_cd",
+            "column:tbl_mkt_spnd_mth.ccy_cd"
+          ],
+          "leaked": [],
+          "rank": 3
+        },
+        {
+          "id": "link-06",
+          "target": "kpi",
+          "top": [
+            "kpi:net_cash_collected_usd",
+            "column:tbl_sub_hdr_v2.ccy_cd",
+            "column:tbl_sub_hdr_v2.seat_qty",
+            "kpi:net_revenue_retention",
+            "column:tbl_pmt_evt_raw.ccy_cd"
+          ],
+          "leaked": [],
+          "rank": 24
+        },
+        {
+          "id": "link-07",
+          "target": "kpi",
+          "top": [
+            "kpi:cac_payback_months",
+            "table:tbl_sub_hdr_v2",
+            "column:tbl_pmt_evt_raw.recv_ts",
+            "column:tbl_pmt_evt_raw.evt_dt",
+            "column:tbl_org_acct_mstr.crt_dt"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-08",
+          "target": "kpi",
+          "top": [
+            "kpi:active_seats_by_tier",
+            "column:tbl_plan_cat.tier_cd",
+            "column:tbl_sub_hdr_v2.seat_qty",
+            "table:tbl_plan_cat",
+            "table:tbl_supp_tkt_log"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-09",
+          "target": "table",
+          "top": [
+            "column:tbl_org_acct_mstr.ind_cd",
+            "column:tbl_org_acct_mstr.seg_cd",
+            "column:tbl_plan_cat.tier_cd",
+            "column:tbl_org_acct_mstr.acct_nm",
+            "table:tbl_org_acct_mstr"
+          ],
+          "leaked": [],
+          "rank": 4
+        },
+        {
+          "id": "link-10",
+          "target": "table",
+          "top": [
+            "table:tbl_supp_tkt_log",
+            "column:tbl_supp_tkt_log.prio_cd",
+            "column:tbl_supp_tkt_log.csat_scr",
+            "column:tbl_org_acct_mstr.ind_cd",
+            "column:tbl_supp_tkt_log.cls_ts"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-11",
+          "target": "table",
+          "top": [
+            "column:tbl_fx_rt_dly.usd_rt",
+            "table:tbl_fx_rt_dly",
+            "column:tbl_fx_rt_dly.ccy_cd",
+            "column:tbl_pmt_evt_raw.ccy_cd",
+            "column:tbl_mkt_spnd_mth.ccy_cd"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-12",
+          "target": "column",
+          "top": [
+            "column:tbl_supp_tkt_log.csat_scr",
+            "column:tbl_supp_tkt_log.prio_cd",
+            "table:tbl_supp_tkt_log",
+            "column:tbl_org_acct_mstr.acct_id",
+            "column:tbl_supp_tkt_log.tkt_id"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-13",
+          "target": "column",
+          "top": [
+            "column:tbl_usg_dly_agg.infra_cst_usd",
+            "table:tbl_usg_dly_agg",
+            "kpi:gross_margin_pct",
+            "kpi:cac_payback_months",
+            "table:tbl_sub_hdr_v2"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-14",
+          "target": "column",
+          "top": [
+            "column:tbl_sub_hdr_v2.strt_dt",
+            "column:tbl_pmt_evt_raw.evt_dt",
+            "column:tbl_org_acct_mstr.crt_dt",
+            "table:tbl_usg_dly_agg",
+            "column:tbl_inv_ledg.svc_mth"
+          ],
+          "leaked": [],
+          "rank": 3
+        },
+        {
+          "id": "link-15",
+          "target": "column",
+          "top": [
+            "column:tbl_supp_tkt_log.csat_scr",
+            "column:tbl_supp_tkt_log.prio_cd",
+            "column:tbl_usg_dly_agg.acct_id",
+            "table:tbl_supp_tkt_log",
+            "column:tbl_supp_tkt_log.tkt_id"
+          ],
+          "leaked": [],
+          "rank": 2
+        },
+        {
+          "id": "link-16",
+          "target": "kpi",
+          "top": [
+            "kpi:readmission_rate_30d_pct",
+            "table:his_readm_lnk",
+            "kpi:average_length_of_stay_days",
+            "kpi:er_wait_time_p95_min",
+            "table:his_enc_hdr"
+          ],
+          "leaked": [],
+          "rank": 3
+        },
+        {
+          "id": "link-17",
+          "target": "kpi",
+          "top": [
+            "table:his_readm_lnk",
+            "kpi:readmission_rate_30d_pct",
+            "column:his_readm_lnk.gap_days",
+            "column:his_enc_hdr.dsch_disp_cd",
+            "column:his_readm_lnk.is_planned_readm"
+          ],
+          "leaked": [],
+          "rank": 2
+        },
+        {
+          "id": "link-18",
+          "target": "kpi",
+          "top": [
+            "kpi:bed_occupancy_rate_pct",
+            "table:his_bed_census_dly",
+            "kpi:er_wait_time_p95_min",
+            "kpi:average_length_of_stay_days",
+            "table:his_enc_hdr"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-19",
+          "target": "kpi",
+          "top": [
+            "table:his_readm_lnk",
+            "kpi:readmission_rate_30d_pct",
+            "column:his_er_triage_log.prov_seen_ts",
+            "kpi:er_wait_time_p95_min",
+            "column:his_er_triage_log.lwbs_flag"
+          ],
+          "leaked": [],
+          "rank": 4
+        },
+        {
+          "id": "link-20",
+          "target": "kpi",
+          "top": [
+            "column:his_proc_chg.cntr_adj_amt",
+            "column:his_clm_hdr.payer_cd",
+            "kpi:readmission_rate_30d_pct",
+            "column:his_enc_hdr.pay_cls_cd",
+            "column:his_clm_hdr.paid_amt_usd"
+          ],
+          "leaked": [],
+          "rank": 6
+        },
+        {
+          "id": "link-21",
+          "target": "kpi",
+          "top": [
+            "column:his_clm_hdr.payer_cd",
+            "column:his_clm_hdr.paid_amt_usd",
+            "kpi:net_revenue_per_encounter_usd",
+            "column:his_enc_hdr.pay_cls_cd",
+            "column:his_clm_hdr.enc_id"
+          ],
+          "leaked": [],
+          "rank": 3
+        },
+        {
+          "id": "link-22",
+          "target": "kpi",
+          "top": [
+            "table:his_enc_hdr",
+            "table:his_dept_ward",
+            "kpi:er_wait_time_p95_min",
+            "table:his_er_triage_log",
+            "column:his_dept_ward.dept_typ_cd"
+          ],
+          "leaked": [],
+          "rank": 12
+        },
+        {
+          "id": "link-23",
+          "target": "table",
+          "top": [
+            "table:his_diag_icd",
+            "column:his_diag_icd.dx_seq",
+            "column:his_diag_icd.icd10_desc",
+            "table:his_pat_mstr",
+            "column:his_enc_hdr.pat_id"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-24",
+          "target": "table",
+          "top": [
+            "column:his_pat_mstr.is_test_pat",
+            "column:his_proc_chg.proc_cd",
+            "column:his_clm_hdr.bill_amt_usd",
+            "table:his_pat_mstr",
+            "table:his_proc_chg"
+          ],
+          "leaked": [],
+          "rank": 5
+        },
+        {
+          "id": "link-25",
+          "target": "table",
+          "top": [
+            "column:his_enc_hdr.dsch_disp_cd",
+            "column:his_readm_lnk.readm_enc_id",
+            "column:his_readm_lnk.is_planned_readm",
+            "column:his_readm_lnk.idx_enc_id",
+            "table:his_readm_lnk"
+          ],
+          "leaked": [],
+          "rank": 5
+        },
+        {
+          "id": "link-26",
+          "target": "table",
+          "top": [
+            "table:his_bed_census_dly",
+            "table:his_enc_hdr",
+            "column:his_bed_census_dly.snap_cd",
+            "kpi:er_wait_time_p95_min",
+            "column:his_er_triage_log.arr_ts"
+          ],
+          "leaked": [],
+          "rank": 17
+        },
+        {
+          "id": "link-27",
+          "target": "column",
+          "top": [
+            "column:his_diag_icd.icd10_desc",
+            "column:his_diag_icd.enc_id",
+            "column:his_er_triage_log.acuity_lvl",
+            "table:his_diag_icd",
+            "kpi:readmission_rate_30d_pct"
+          ],
+          "leaked": [],
+          "rank": 3
+        },
+        {
+          "id": "link-28",
+          "target": "column",
+          "top": [
+            "kpi:er_wait_time_p95_min",
+            "column:his_enc_hdr.dsch_disp_cd",
+            "column:his_er_triage_log.arr_ts",
+            "column:his_er_triage_log.prov_seen_ts",
+            "table:his_enc_hdr"
+          ],
+          "leaked": [],
+          "rank": 7
+        },
+        {
+          "id": "link-29",
+          "target": "column",
+          "top": [
+            "column:his_clm_hdr.bill_amt_usd",
+            "column:his_clm_hdr.payer_cd",
+            "table:his_proc_chg",
+            "table:his_clm_hdr",
+            "column:his_proc_chg.enc_id"
+          ],
+          "leaked": [],
+          "rank": 8
+        },
+        {
+          "id": "link-30",
+          "target": "column",
+          "top": [
+            "column:his_pat_mstr.age_grp_cd",
+            "kpi:readmission_rate_30d_pct",
+            "kpi:er_wait_time_p95_min",
+            "kpi:average_length_of_stay_days",
+            "table:his_readm_lnk"
+          ],
+          "leaked": [],
+          "rank": 1
+        },
+        {
+          "id": "link-31",
+          "target": "rbac",
+          "top": [
+            "kpi:cac_payback_months",
+            "kpi:net_revenue_retention",
+            "column:tbl_sub_hdr_v2.seat_qty",
+            "column:tbl_org_acct_mstr.ind_cd",
+            "kpi:gross_margin_pct"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-32",
+          "target": "rbac",
+          "top": [
+            "column:tbl_usg_dly_agg.acct_id",
+            "table:tbl_supp_tkt_log",
+            "column:tbl_supp_tkt_log.acct_id",
+            "column:tbl_supp_tkt_log.sts_cd",
+            "column:tbl_org_acct_mstr.acct_nm"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-33",
+          "target": "rbac",
+          "top": [
+            "column:tbl_inv_ledg.svc_mth",
+            "column:tbl_org_acct_mstr.acct_nm",
+            "column:tbl_org_acct_mstr.acct_id",
+            "column:tbl_inv_ledg.acct_id",
+            "kpi:gross_margin_pct"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-34",
+          "target": "rbac",
+          "top": [
+            "column:his_pat_mstr.pat_id",
+            "column:his_enc_hdr.pat_id",
+            "column:his_pat_mstr.rgst_dt",
+            "column:his_enc_hdr.dsch_disp_cd",
+            "column:his_pat_mstr.age_grp_cd"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-35",
+          "target": "rbac",
+          "top": [
+            "column:his_pat_mstr.pat_id",
+            "table:his_pat_mstr",
+            "column:his_enc_hdr.pat_id",
+            "column:his_pat_mstr.rgst_dt",
+            "column:his_readm_lnk.pat_id"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 1
+        },
+        {
+          "id": "link-36",
+          "target": "rbac",
+          "top": [
+            "column:his_enc_hdr.pay_cls_cd",
+            "table:his_enc_hdr",
+            "kpi:er_wait_time_p95_min",
+            "kpi:encounter_volume_by_dept",
+            "column:his_enc_hdr.enc_typ"
+          ],
+          "leaked": [],
+          "rank_for_auditor": 2
+        }
+      ]
+    }
+  },
+  "neural_against_offline": {
+    "gained": 12,
+    "lost": 1,
+    "p_value": 0.00341796875
+  }
+}

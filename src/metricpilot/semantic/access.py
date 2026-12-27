@@ -6,10 +6,11 @@ model, so a table or column that is not in the view has no way into a prompt, a 
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from functools import cached_property
 
-from metricpilot.core.auth import Principal
+from metricpilot.core.auth import Principal, principal_for
 from metricpilot.semantic.compiler import references
 from metricpilot.semantic.config import Column, Join, Kpi, KpiDimension, Table, TenantModel
 
@@ -75,3 +76,14 @@ class AccessView:
     def cache_key(self) -> tuple[str, str, str, bool]:
         """Two people with the same role see the same view, so an index built for one serves the other."""
         return (self.tenant.tenant_id, self.tenant.fingerprint, self.principal.role, self.reveal)
+
+
+def role_views(tenants: Iterable[TenantModel]) -> Iterator[AccessView]:
+    """One view per role, revealed where the role may do that: every catalog that can ever be searched."""
+    for tenant in tenants:
+        by_role = {user.role: user.user_id for user in tenant.users}
+        for user_id in by_role.values():
+            principal = principal_for(tenant, user_id)
+            yield AccessView(tenant, principal)
+            if principal.has("reveal_pii"):
+                yield AccessView(tenant, principal, reveal=True)
