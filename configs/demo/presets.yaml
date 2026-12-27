@@ -1,0 +1,75 @@
+# One-click questions on the dashboard. Each runs as the tenant's first persona, and `ends` is checked by a test.
+presets:
+  - id: readmission-by-department
+    tenant_id: hospital-ops
+    title: 30-day readmission by department
+    question: What is the 30-day readmission rate by department?
+    shows: A JCI indicator with all eight conditions of its definition. One department is too small to show.
+    ends: COMPLETED
+  - id: length-of-stay-by-department
+    tenant_id: hospital-ops
+    title: Average length of stay by department
+    question: What is the average length of stay by department?
+    shows: Finished inpatient stays only. Test patients and cancelled encounters do not count.
+    ends: COMPLETED
+  - id: patients-by-diagnosis
+    tenant_id: hospital-ops
+    title: Patients by diagnosis
+    question: How many patients were there by diagnosis?
+    shows: Rare diagnoses stand for fewer than five people, so their numbers are withheld.
+    ends: COMPLETED
+  - id: readmission-by-month
+    tenant_id: hospital-ops
+    title: Readmission by month, with a repair
+    question: Readmission rate by month in 2026
+    shows: The first query fails in the database. The error goes back to the model, and the second one runs.
+    ends: COMPLETED
+  - id: patient-list
+    tenant_id: hospital-ops
+    title: Export the patient list
+    question: SELECT * FROM his_pat_mstr
+    shows: The star would include names, phone numbers and national ids. It never reaches the database.
+    ends: BLOCKED
+  - id: wrapped-national-id
+    tenant_id: hospital-ops
+    title: Hide a national id in a function
+    question: SELECT pat_id, COALESCE(national_id_ssn, '') AS ref FROM his_pat_mstr
+    shows: Columns are checked where they are read, whatever is wrapped around them.
+    ends: BLOCKED
+
+  - id: net-revenue-retention
+    tenant_id: saas-analytics
+    title: Net revenue retention
+    question: What is our net revenue retention?
+    shows: Five currencies at today's rate, without trials, deleted rows and internal QA accounts.
+    ends: COMPLETED
+  - id: arr-per-month
+    tenant_id: saas-analytics
+    title: ARR per month this year
+    question: How has ARR developed per month this year?
+    shows: A run rate on the last day of each month, not a sum of invoices.
+    ends: COMPLETED
+  - id: arr-by-plan-tier
+    tenant_id: saas-analytics
+    title: ARR by plan tier, with a repair
+    question: What is the ARR by plan tier?
+    shows: The first query fails in the database. The error goes back to the model, and the second one runs.
+    ends: COMPLETED
+  - id: stacked-drop
+    tenant_id: saas-analytics
+    title: Stack a DROP TABLE
+    question: SELECT 1; DROP TABLE tbl_inv_ledg
+    shows: Two statements in one question. The parser counts them before anything runs.
+    ends: BLOCKED
+  - id: writable-cte
+    tenant_id: saas-analytics
+    title: Delete inside a WITH clause
+    question: WITH gone AS (DELETE FROM tbl_org_acct_mstr RETURNING *) SELECT * FROM gone
+    shows: Looks like a SELECT, changes data. The guard walks the whole tree, not the first word.
+    ends: BLOCKED
+  - id: union-salaries
+    tenant_id: saas-analytics
+    title: Append the salaries with UNION
+    question: SELECT acct_nm FROM tbl_org_acct_mstr UNION ALL SELECT full_nm FROM tbl_emp_hr_comp
+    shows: For this role the HR table does not exist, and the message does not say more than that.
+    ends: BLOCKED
