@@ -1,0 +1,576 @@
+# B2B SaaS revenue and product warehouse. Ten legacy tables, eight governed KPIs.
+tenant_id: saas-analytics
+display_name: Lumen Cloud
+industry: B2B software
+description: Subscription revenue, billing, product usage and support for a B2B SaaS vendor.
+
+warehouse:
+  tenant_column: tenant_id
+  as_of: 2026-11-30
+
+guardrails:
+  max_rows: 500
+  statement_timeout_ms: 8000
+  max_joins: 8
+  max_subquery_depth: 5
+  max_plan_rows: 5000000
+  wildcard: expand
+
+router:
+  frontier_if_comparison: true
+  frontier_if_no_metric: false
+  frontier_if_tables_over: 4
+  frontier_from_attempt: 2
+
+roles:
+  - name: analyst
+    label: Revenue analyst
+    clearance: 1
+    tables: [tbl_org_acct_mstr, tbl_plan_cat, tbl_sub_hdr_v2, tbl_inv_ledg, tbl_pmt_evt_raw, tbl_usg_dly_agg,
+             tbl_supp_tkt_log, tbl_fx_rt_dly, tbl_mkt_spnd_mth]
+    permissions: [run_simulator]
+  - name: finance_lead
+    label: Finance lead
+    clearance: 2
+    tables: [tbl_org_acct_mstr, tbl_plan_cat, tbl_sub_hdr_v2, tbl_inv_ledg, tbl_pmt_evt_raw, tbl_usg_dly_agg,
+             tbl_supp_tkt_log, tbl_fx_rt_dly, tbl_mkt_spnd_mth]
+    permissions: [approve_verified_queries, run_simulator, view_all_runs]
+  - name: exec_auditor
+    label: Executive auditor
+    clearance: 3
+    tables: [tbl_org_acct_mstr, tbl_plan_cat, tbl_sub_hdr_v2, tbl_inv_ledg, tbl_pmt_evt_raw, tbl_usg_dly_agg,
+             tbl_supp_tkt_log, tbl_fx_rt_dly, tbl_mkt_spnd_mth, tbl_emp_hr_comp]
+    permissions: [reveal_pii, approve_verified_queries, run_simulator, view_all_runs]
+  - name: support_ops
+    label: Support operations
+    clearance: 1
+    tables: [tbl_org_acct_mstr, tbl_supp_tkt_log, tbl_usg_dly_agg]
+    permissions: []
+
+users:
+  - {user_id: maya.chen, display_name: Maya Chen, title: Revenue analyst, role: analyst}
+  - {user_id: tomas.ruiz, display_name: Tomas Ruiz, title: Finance lead, role: finance_lead}
+  - {user_id: ingrid.holm, display_name: Ingrid Holm, title: Executive auditor, role: exec_auditor}
+  - {user_id: devon.price, display_name: Devon Price, title: Support operations, role: support_ops}
+
+tables:
+  - name: tbl_org_acct_mstr
+    label: Accounts
+    entity: accounts
+    description: Account master, one row per customer organisation. Test accounts and deleted accounts stay in the table.
+    synonyms: [customers, customer accounts, companies, organisations]
+    primary_key: [acct_id]
+    columns:
+      - {name: acct_id, type: text, description: Account id}
+      - {name: acct_nm, type: text, description: Company name, synonyms: [company name, customer name]}
+      - name: acct_typ
+        type: text
+        description: Kind of account
+        synonyms: [account type]
+        values: {CUSTOMER: [paying customer], PARTNER: [partner, reseller], INTERNAL_QA: [internal test]}
+      - name: seg_cd
+        type: text
+        description: Customer segment by company size
+        synonyms: [segment, customer segment]
+        values: {ENT: [enterprise], MID: [mid-market], SMB: [small business, smb]}
+      - name: rgn_cd
+        type: text
+        description: Sales region
+        synonyms: [region, geography]
+        values: {AMER: [americas], EMEA: [emea, europe], APAC: [apac, asia pacific]}
+      - {name: ctry_cd, type: text, description: Country of the account (ISO code), synonyms: [country]}
+      - name: ind_cd
+        type: text
+        description: Industry of the account
+        synonyms: [industry, vertical]
+        values: {FIN: [financial services], HLT: [healthcare], RTL: [retail], MFG: [manufacturing], SFT: [software],
+                 EDU: [education]}
+      - {name: crt_dt, type: date, description: Day the account signed up, synonyms: [signup date, sign-up date, signed up, created]}
+      - {name: billing_email, type: text, description: Billing contact email, sensitivity: pii, clearance: 3}
+      - {name: tax_id_ssn, type: text, description: Tax id or social security number, sensitivity: pii, clearance: 3}
+      - {name: is_del, type: flag, description: 1 when the account was soft deleted}
+    default_filters:
+      - {id: exclude_deleted_accounts, sql: is_del = 0, reason: Soft-deleted accounts stay in the table}
+      - {id: exclude_internal_accounts, sql: acct_typ <> 'INTERNAL_QA', reason: QA uses accounts that look like customers}
+
+  - name: tbl_plan_cat
+    label: Plans
+    entity: plans
+    description: Plan catalogue with the pricing tier of each plan.
+    synonyms: [plan catalogue, pricing plans]
+    primary_key: [plan_cd]
+    columns:
+      - {name: plan_cd, type: text, description: Plan code}
+      - {name: plan_nm, type: text, description: Plan name, synonyms: [plan name]}
+      - name: tier_cd
+        type: text
+        description: Pricing tier
+        synonyms: [tier, plan tier, pricing tier]
+        values: {STARTER: [starter], TEAM: [team], BUSINESS: [business], ENTERPRISE: [enterprise tier]}
+      - {name: list_prc_usd, type: numeric, description: List price per seat and month in USD, synonyms: [list price]}
+
+  - name: tbl_sub_hdr_v2
+    label: Subscriptions
+    entity: subscriptions
+    description: One row per subscription term. An upgrade closes the old row and opens a new one.
+    synonyms: [subs, contracts]
+    primary_key: [sub_id]
+    columns:
+      - {name: sub_id, type: text, description: Subscription id}
+      - {name: acct_id, type: text, description: Account id}
+      - {name: plan_cd, type: text, description: Plan code}
+      - name: sts_cd
+        type: text
+        description: Current status of the term
+        synonyms: [subscription status]
+        values: {ACTV: [active], PDUE: [past due], CNCL: [cancelled, canceled, ended], TRL: [trial, trials]}
+      - {name: strt_dt, type: date, description: First day of the term, synonyms: [start date, started]}
+      - {name: end_dt, type: date, description: Day the term ended; empty while it runs, synonyms: [end date]}
+      - {name: seat_qty, type: integer, description: Seats paid for, synonyms: [seats, paid seats]}
+      - {name: rcr_amt_cents, type: bigint, description: Recurring amount per billing period in hundredths of ccy_cd}
+      - name: bill_frq_cd
+        type: text
+        description: Billing frequency
+        synonyms: [billing frequency]
+        values: {M: [monthly], A: [annual, yearly]}
+      - {name: ccy_cd, type: text, description: Billing currency, synonyms: [currency]}
+      - {name: is_del, type: flag, description: 1 when the row was soft deleted}
+    default_filters:
+      - {id: exclude_deleted_subscriptions, sql: is_del = 0, reason: Re-keyed terms leave a deleted copy behind}
+    aggregation_rules:
+      - id: convert_currency_and_period
+        when_aggregating: [rcr_amt_cents]
+        require_columns: [ccy_cd, bill_frq_cd]
+        reason: Amounts are in five currencies and annual terms carry twelve months in one amount
+
+  - name: tbl_inv_ledg
+    label: Invoice ledger
+    entity: invoice lines
+    description: Billing ledger, one line per subscription and service month, credit notes as negative lines.
+    synonyms: [invoices, billing ledger, invoiced revenue]
+    primary_key: [inv_id]
+    columns:
+      - {name: inv_id, type: text, description: Invoice line id}
+      - {name: acct_id, type: text, description: Account id}
+      - {name: sub_id, type: text, description: Subscription id}
+      - {name: inv_dt, type: date, description: Day the invoice was issued, synonyms: [invoice date, issued, invoiced]}
+      - {name: svc_mth, type: date, description: First day of the service month the revenue belongs to, synonyms: [service month]}
+      - {name: amt_cents, type: bigint, description: Amount in hundredths of ccy_cd; negative on credit notes, synonyms: [invoice amount]}
+      - {name: ccy_cd, type: text, description: Invoice currency, synonyms: [currency, invoice currency]}
+      - name: inv_typ
+        type: text
+        description: Invoice or credit note
+        synonyms: [invoice type]
+        values: {INV: [invoice], CRN: [credit note, credit notes]}
+      - name: inv_sts
+        type: text
+        description: Ledger status
+        synonyms: [invoice status]
+        values: {POST: [posted], VOID: [void, voided], DRFT: [draft]}
+      - {name: is_del, type: flag, description: 1 when the line was soft deleted}
+    default_filters:
+      - {id: exclude_deleted_lines, sql: is_del = 0, reason: Corrections soft delete the wrong line}
+      - {id: posted_only, sql: inv_sts = 'POST', reason: Drafts and voided invoices are not revenue}
+    aggregation_rules:
+      - id: convert_currency
+        when_aggregating: [amt_cents]
+        require_columns: [ccy_cd]
+        reason: Amounts are in five currencies
+
+  - name: tbl_pmt_evt_raw
+    label: Payment events
+    entity: payment events
+    description: Raw webhook log of the payment provider. The provider redelivers, so one event can fill several rows.
+    synonyms: [payments, payment webhooks, transactions]
+    primary_key: [evt_row_id]
+    columns:
+      - {name: evt_row_id, type: text, description: Row id of one delivery}
+      - {name: ext_evt_id, type: text, description: The provider's event id; repeated on a redelivery}
+      - {name: acct_id, type: text, description: Account id}
+      - {name: inv_id, type: text, description: Invoice line id}
+      - name: evt_typ
+        type: text
+        description: Kind of payment event
+        synonyms: [event type]
+        values: {CHRG: [charge, charges], RFND: [refund, refunds], DSPT: [dispute, disputes, chargeback]}
+      - name: evt_sts
+        type: text
+        description: Outcome of the event
+        synonyms: [event status]
+        values: {OK: [succeeded, successful], FAIL: [failed], PEND: [pending]}
+      - {name: amt_cents, type: bigint, description: Amount in hundredths of ccy_cd, synonyms: [payment amount]}
+      - {name: ccy_cd, type: text, description: Payment currency, synonyms: [currency]}
+      - {name: evt_dt, type: date, description: Day of the payment event, synonyms: [payment date]}
+      - {name: recv_ts, type: timestamp, description: When this delivery arrived}
+      - {name: card_last4, type: text, description: Last four digits of the card, sensitivity: pii, clearance: 3}
+    aggregation_rules:
+      - id: count_each_event_once
+        when_aggregating: ['*']
+        require_columns: [ext_evt_id]
+        reason: The provider redelivers webhooks, so rows repeat
+      - id: convert_currency
+        when_aggregating: [amt_cents]
+        require_columns: [ccy_cd]
+        reason: Amounts are in five currencies
+
+  - name: tbl_usg_dly_agg
+    label: Daily usage
+    entity: usage days
+    description: Product usage and hosting cost per account and day. History starts on 2026-06-01.
+    synonyms: [usage, product usage]
+    primary_key: [acct_id, usg_dt]
+    columns:
+      - {name: acct_id, type: text, description: Account id}
+      - {name: usg_dt, type: date, description: Day of usage, synonyms: [usage date]}
+      - {name: actv_usr_cnt, type: integer, description: Active users that day, synonyms: [active users]}
+      - {name: api_call_cnt, type: bigint, description: API calls that day, synonyms: [api calls]}
+      - {name: infra_cst_usd, type: numeric, description: Hosting cost of the account that day in USD, synonyms: [hosting cost, infrastructure cost]}
+
+  - name: tbl_supp_tkt_log
+    label: Support tickets
+    entity: support tickets
+    description: One row per support ticket.
+    synonyms: [tickets, support cases]
+    primary_key: [tkt_id]
+    columns:
+      - {name: tkt_id, type: text, description: Ticket id}
+      - {name: acct_id, type: text, description: Account id}
+      - {name: opn_ts, type: timestamp, description: When the ticket was opened, synonyms: [opened, open date]}
+      - {name: cls_ts, type: timestamp, description: When the ticket was closed; empty while it is open, synonyms: [closed date]}
+      - name: prio_cd
+        type: text
+        description: Ticket priority
+        synonyms: [priority]
+        values: {P1: [p1, urgent, critical], P2: [p2, high priority], P3: [p3], P4: [p4, low priority]}
+      - name: sts_cd
+        type: text
+        description: Ticket status
+        synonyms: [ticket status]
+        values: {OPEN: [open], PEND: [pending, waiting on the customer], CLSD: [closed, resolved]}
+      - name: chnl_cd
+        type: text
+        description: Channel the ticket came in through
+        synonyms: [channel, support channel]
+        values: {EMAIL: [email], CHAT: [chat], PHONE: [phone]}
+      - {name: csat_scr, type: integer, description: Satisfaction score from 1 to 5; empty when not answered, synonyms: [csat, csat score, satisfaction score]}
+
+  - name: tbl_fx_rt_dly
+    label: Exchange rates
+    entity: daily rates
+    description: Treasury exchange rate to USD per currency and day.
+    synonyms: [fx rates, exchange rate]
+    primary_key: [rt_dt, ccy_cd]
+    columns:
+      - {name: rt_dt, type: date, description: Day of the rate, synonyms: [rate date]}
+      - {name: ccy_cd, type: text, description: Currency, synonyms: [currency]}
+      - {name: usd_rt, type: numeric, description: USD for one unit of the currency, synonyms: [usd rate, exchange rate]}
+
+  - name: tbl_mkt_spnd_mth
+    label: Marketing spend
+    entity: monthly spend rows
+    description: Marketing spend per channel and month.
+    synonyms: [marketing spend, marketing budget, ad spend]
+    primary_key: [spnd_mth, chnl_cd]
+    columns:
+      - {name: spnd_mth, type: date, description: First day of the month, synonyms: [spend month]}
+      - name: chnl_cd
+        type: text
+        description: Marketing channel
+        synonyms: [marketing channel, channel]
+        values: {SEARCH: [paid search], EVENTS: [events], CONTENT: [content], SOCIAL: [social], PARTNER: [partner marketing]}
+      - {name: spnd_amt_cents, type: bigint, description: Spend in hundredths of ccy_cd, synonyms: [spend amount]}
+      - {name: ccy_cd, type: text, description: Currency of the spend, synonyms: [currency]}
+    aggregation_rules:
+      - id: convert_currency
+        when_aggregating: [spnd_amt_cents]
+        require_columns: [ccy_cd]
+        reason: Events are paid in EUR, everything else in USD
+
+  - name: tbl_emp_hr_comp
+    label: Employee compensation
+    entity: employees
+    description: HR master with compensation. Restricted to executive audit.
+    synonyms: [employees, staff, payroll]
+    primary_key: [emp_id]
+    columns:
+      - {name: emp_id, type: text, description: Employee id}
+      - {name: full_nm, type: text, description: Employee name, sensitivity: pii, clearance: 3}
+      - name: dept_cd
+        type: text
+        description: Department of the employee
+        synonyms: [employee department]
+        values: {ENG: [engineering], SLS: [sales], MKT: [marketing], CSM: [customer success], GNA: [general and administrative]}
+      - {name: job_ttl, type: text, description: Job title}
+      - {name: hire_dt, type: date, description: Hire date, synonyms: [hired]}
+      - {name: term_dt, type: date, description: Last day of employment; empty while employed}
+      - {name: exec_salary_usd, type: numeric, description: Annual salary in USD, sensitivity: confidential, clearance: 3}
+      - {name: home_addr, type: text, description: Home address, sensitivity: pii, clearance: 3}
+
+joins:
+  - {left: tbl_sub_hdr_v2, right: tbl_org_acct_mstr, condition: tbl_sub_hdr_v2.acct_id = tbl_org_acct_mstr.acct_id, cardinality: many_to_one}
+  - {left: tbl_sub_hdr_v2, right: tbl_plan_cat, condition: tbl_sub_hdr_v2.plan_cd = tbl_plan_cat.plan_cd, cardinality: many_to_one}
+  - {left: tbl_inv_ledg, right: tbl_org_acct_mstr, condition: tbl_inv_ledg.acct_id = tbl_org_acct_mstr.acct_id, cardinality: many_to_one}
+  - {left: tbl_inv_ledg, right: tbl_sub_hdr_v2, condition: tbl_inv_ledg.sub_id = tbl_sub_hdr_v2.sub_id, cardinality: many_to_one}
+  - {left: tbl_inv_ledg, right: tbl_fx_rt_dly, condition: tbl_inv_ledg.ccy_cd = tbl_fx_rt_dly.ccy_cd AND tbl_inv_ledg.inv_dt = tbl_fx_rt_dly.rt_dt, cardinality: many_to_one}
+  - {left: tbl_pmt_evt_raw, right: tbl_org_acct_mstr, condition: tbl_pmt_evt_raw.acct_id = tbl_org_acct_mstr.acct_id, cardinality: many_to_one}
+  - {left: tbl_pmt_evt_raw, right: tbl_fx_rt_dly, condition: tbl_pmt_evt_raw.ccy_cd = tbl_fx_rt_dly.ccy_cd AND tbl_pmt_evt_raw.evt_dt = tbl_fx_rt_dly.rt_dt, cardinality: many_to_one}
+  - {left: tbl_usg_dly_agg, right: tbl_org_acct_mstr, condition: tbl_usg_dly_agg.acct_id = tbl_org_acct_mstr.acct_id, cardinality: many_to_one}
+  - {left: tbl_supp_tkt_log, right: tbl_org_acct_mstr, condition: tbl_supp_tkt_log.acct_id = tbl_org_acct_mstr.acct_id, cardinality: many_to_one}
+  - {left: tbl_mkt_spnd_mth, right: tbl_fx_rt_dly, condition: tbl_mkt_spnd_mth.ccy_cd = tbl_fx_rt_dly.ccy_cd AND tbl_mkt_spnd_mth.spnd_mth = tbl_fx_rt_dly.rt_dt, cardinality: many_to_one}
+
+kpis:
+  - name: mrr_usd
+    label: Monthly recurring revenue
+    description: Recurring revenue per month from paid subscriptions that run on the day, in USD at that day's rate.
+    unit: usd
+    better: up
+    synonyms: [mrr, monthly recurring revenue, recurring revenue]
+    caveats:
+      - Annual contracts count one twelfth of their amount.
+      - Trials, deleted rows and QA accounts are excluded.
+    source: |
+      tbl_sub_hdr_v2 AS s
+      JOIN tbl_org_acct_mstr AS a ON a.acct_id = s.acct_id
+      JOIN tbl_fx_rt_dly AS fx
+        ON fx.ccy_cd = s.ccy_cd AND s.strt_dt <= fx.rt_dt AND (s.end_dt IS NULL OR s.end_dt > fx.rt_dt)
+    measure: SUM(CASE WHEN s.bill_frq_cd = 'A' THEN s.rcr_amt_cents / 12.0 ELSE s.rcr_amt_cents END / 100.0 * fx.usd_rt)
+    time: {sql: fx.rt_dt, label: Day, kind: snapshot}
+    filters:
+      - {id: exclude_trials, sql: s.sts_cd <> 'TRL', reason: Trials do not pay}
+      - {id: exclude_deleted_subscriptions, sql: s.is_del = 0, reason: Re-keyed terms leave a deleted copy behind}
+      - {id: exclude_deleted_accounts, sql: a.is_del = 0, reason: Soft-deleted accounts are not customers}
+      - {id: exclude_internal_accounts, sql: a.acct_typ <> 'INTERNAL_QA', reason: QA accounts are not customers}
+    dimensions: &revenue_dimensions
+      - {name: segment, label: Segment, sql: a.seg_cd, synonyms: [customer segment, company size]}
+      - {name: region, label: Region, sql: a.rgn_cd, synonyms: [geography, sales region]}
+      - {name: industry, label: Industry, sql: a.ind_cd, synonyms: [vertical]}
+      - {name: plan_tier, label: Plan tier, sql: p.tier_cd, join: JOIN tbl_plan_cat AS p ON p.plan_cd = s.plan_cd, synonyms: [tier, plan, pricing tier]}
+
+  - name: arr_usd
+    label: Annual recurring revenue
+    description: Twelve times the monthly recurring revenue of the day, in USD.
+    unit: usd
+    better: up
+    synonyms: [arr, annual recurring revenue, annualised recurring revenue, run rate]
+    caveats:
+      - A run rate, not a forecast and not recognised revenue.
+    source: |
+      tbl_sub_hdr_v2 AS s
+      JOIN tbl_org_acct_mstr AS a ON a.acct_id = s.acct_id
+      JOIN tbl_fx_rt_dly AS fx
+        ON fx.ccy_cd = s.ccy_cd AND s.strt_dt <= fx.rt_dt AND (s.end_dt IS NULL OR s.end_dt > fx.rt_dt)
+    measure: 12 * SUM(CASE WHEN s.bill_frq_cd = 'A' THEN s.rcr_amt_cents / 12.0 ELSE s.rcr_amt_cents END / 100.0 * fx.usd_rt)
+    time: {sql: fx.rt_dt, label: Day, kind: snapshot}
+    filters:
+      - {id: exclude_trials, sql: s.sts_cd <> 'TRL', reason: Trials do not pay}
+      - {id: exclude_deleted_subscriptions, sql: s.is_del = 0, reason: Re-keyed terms leave a deleted copy behind}
+      - {id: exclude_deleted_accounts, sql: a.is_del = 0, reason: Soft-deleted accounts are not customers}
+      - {id: exclude_internal_accounts, sql: a.acct_typ <> 'INTERNAL_QA', reason: QA accounts are not customers}
+    dimensions: *revenue_dimensions
+
+  - name: net_revenue_retention
+    label: Net revenue retention
+    description: Recurring revenue today from the customers of a year ago, as a share of what they paid then.
+    unit: percent
+    better: up
+    synonyms: [nrr, net revenue retention, net retention]
+    caveats:
+      - Both sides use today's exchange rate, so currency swings do not look like growth.
+      - New customers of the last year are not in it.
+    parameters:
+      window_months: {label: Look-back in months, default: 12, minimum: 1, maximum: 18}
+    ctes:
+      - name: base_mrr
+        sql: |
+          SELECT s.acct_id,
+                 SUM(CASE WHEN s.bill_frq_cd = 'A' THEN s.rcr_amt_cents / 12.0 ELSE s.rcr_amt_cents END / 100.0 * fx.usd_rt) AS mrr
+          FROM tbl_sub_hdr_v2 AS s
+          JOIN tbl_fx_rt_dly AS fx ON fx.ccy_cd = s.ccy_cd AND fx.rt_dt = :as_of
+          WHERE s.strt_dt <= :as_of - :window_months * INTERVAL '1 month'
+            AND (s.end_dt IS NULL OR s.end_dt > :as_of - :window_months * INTERVAL '1 month')
+          GROUP BY s.acct_id
+      - name: now_mrr
+        sql: |
+          SELECT s.acct_id,
+                 SUM(CASE WHEN s.bill_frq_cd = 'A' THEN s.rcr_amt_cents / 12.0 ELSE s.rcr_amt_cents END / 100.0 * fx.usd_rt) AS mrr
+          FROM tbl_sub_hdr_v2 AS s
+          JOIN tbl_fx_rt_dly AS fx ON fx.ccy_cd = s.ccy_cd AND fx.rt_dt = :as_of
+          WHERE s.strt_dt <= :as_of AND (s.end_dt IS NULL OR s.end_dt > :as_of)
+          GROUP BY s.acct_id
+    source: |
+      base_mrr AS b
+      JOIN tbl_org_acct_mstr AS a ON a.acct_id = b.acct_id
+      LEFT JOIN now_mrr AS n ON n.acct_id = b.acct_id
+    measure: 100.0 * SUM(COALESCE(n.mrr, 0)) / NULLIF(SUM(b.mrr), 0)
+    time: {label: Day, kind: snapshot}
+    filters:
+      - {id: exclude_trials, sql: s.sts_cd <> 'TRL', reason: Trials do not pay, in_ctes: [base_mrr, now_mrr]}
+      - {id: exclude_deleted_subscriptions, sql: s.is_del = 0, reason: Re-keyed terms leave a deleted copy behind, in_ctes: [base_mrr, now_mrr]}
+      - {id: exclude_deleted_accounts, sql: a.is_del = 0, reason: Soft-deleted accounts are not customers}
+      - {id: exclude_internal_accounts, sql: a.acct_typ <> 'INTERNAL_QA', reason: QA accounts are not customers}
+    dimensions: &account_dimensions
+      - {name: segment, label: Segment, sql: a.seg_cd, synonyms: [customer segment, company size]}
+      - {name: region, label: Region, sql: a.rgn_cd, synonyms: [geography, sales region]}
+      - {name: industry, label: Industry, sql: a.ind_cd, synonyms: [vertical]}
+
+  - name: gross_logo_churn
+    label: Gross logo churn
+    description: Share of the customers of a year ago that no longer have a paid subscription.
+    unit: percent
+    better: down
+    synonyms: [logo churn, customer churn, churn rate, gross churn]
+    caveats:
+      - Counts customers, not revenue. A downgrade is not churn.
+    parameters:
+      window_months: {label: Look-back in months, default: 12, minimum: 1, maximum: 18}
+    ctes:
+      - name: base_accts
+        sql: |
+          SELECT DISTINCT s.acct_id
+          FROM tbl_sub_hdr_v2 AS s
+          WHERE s.strt_dt <= :as_of - :window_months * INTERVAL '1 month'
+            AND (s.end_dt IS NULL OR s.end_dt > :as_of - :window_months * INTERVAL '1 month')
+      - name: live_accts
+        sql: |
+          SELECT DISTINCT s.acct_id
+          FROM tbl_sub_hdr_v2 AS s
+          WHERE s.strt_dt <= :as_of AND (s.end_dt IS NULL OR s.end_dt > :as_of)
+    source: |
+      base_accts AS b
+      JOIN tbl_org_acct_mstr AS a ON a.acct_id = b.acct_id
+      LEFT JOIN live_accts AS n ON n.acct_id = b.acct_id
+    measure: 100.0 * SUM(CASE WHEN n.acct_id IS NULL THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0)
+    time: {label: Day, kind: snapshot}
+    filters:
+      - {id: exclude_trials, sql: s.sts_cd <> 'TRL', reason: A trial that ends is not churn, in_ctes: [base_accts, live_accts]}
+      - {id: exclude_deleted_subscriptions, sql: s.is_del = 0, reason: Re-keyed terms leave a deleted copy behind, in_ctes: [base_accts, live_accts]}
+      - {id: exclude_deleted_accounts, sql: a.is_del = 0, reason: Soft-deleted accounts are not customers}
+      - {id: exclude_internal_accounts, sql: a.acct_typ <> 'INTERNAL_QA', reason: QA accounts are not customers}
+    dimensions: *account_dimensions
+
+  - name: net_cash_collected_usd
+    label: Net cash collected
+    description: Successful charges minus refunds, each payment event counted once, in USD at the rate of the payment day.
+    unit: usd
+    better: up
+    synonyms: [net cash, cash collected, net collections, collections]
+    caveats:
+      - The provider redelivers webhooks; only the first delivery of an event counts.
+      - Failed, pending and disputed events are not cash.
+    ctes:
+      - name: pay
+        sql: |
+          SELECT e.ext_evt_id, e.acct_id, e.evt_typ, e.evt_sts, e.amt_cents, e.ccy_cd, e.evt_dt,
+                 ROW_NUMBER() OVER (PARTITION BY e.ext_evt_id ORDER BY e.recv_ts, e.evt_row_id) AS dlv_num
+          FROM tbl_pmt_evt_raw AS e
+    source: |
+      pay AS p
+      JOIN tbl_org_acct_mstr AS a ON a.acct_id = p.acct_id
+      JOIN tbl_fx_rt_dly AS fx ON fx.ccy_cd = p.ccy_cd AND fx.rt_dt = p.evt_dt
+    measure: SUM(CASE p.evt_typ WHEN 'CHRG' THEN p.amt_cents WHEN 'RFND' THEN -p.amt_cents ELSE 0 END / 100.0 * fx.usd_rt)
+    time: {sql: p.evt_dt, label: Payment date}
+    filters:
+      - {id: first_delivery_only, sql: p.dlv_num = 1, reason: Webhooks are redelivered}
+      - {id: succeeded_only, sql: p.evt_sts = 'OK', reason: Failed and pending events moved no money}
+      - {id: exclude_deleted_accounts, sql: a.is_del = 0, reason: Soft-deleted accounts are not customers}
+      - {id: exclude_internal_accounts, sql: a.acct_typ <> 'INTERNAL_QA', reason: QA pays with test cards}
+    dimensions:
+      - {name: segment, label: Segment, sql: a.seg_cd, synonyms: [customer segment, company size]}
+      - {name: region, label: Region, sql: a.rgn_cd, synonyms: [geography, sales region]}
+      - {name: industry, label: Industry, sql: a.ind_cd, synonyms: [vertical]}
+      - {name: currency, label: Currency, sql: p.ccy_cd, synonyms: [payment currency]}
+
+  - name: gross_margin_pct
+    label: Gross margin
+    description: Invoiced revenue minus hosting cost, as a share of invoiced revenue, by service month.
+    unit: percent
+    better: up
+    synonyms: [gross margin, margin]
+    caveats:
+      - Hosting cost is recorded since June 2026, so earlier months are left out.
+      - Support salaries are not in the cost.
+    ctes:
+      - name: rev
+        sql: |
+          SELECT i.acct_id, i.svc_mth AS mth, SUM(i.amt_cents / 100.0 * fx.usd_rt) AS rev_usd
+          FROM tbl_inv_ledg AS i
+          JOIN tbl_fx_rt_dly AS fx ON fx.ccy_cd = i.ccy_cd AND fx.rt_dt = i.svc_mth
+          GROUP BY i.acct_id, i.svc_mth
+      - name: cst
+        sql: |
+          SELECT u.acct_id, CAST(DATE_TRUNC('month', u.usg_dt) AS DATE) AS mth, SUM(u.infra_cst_usd) AS cst_usd
+          FROM tbl_usg_dly_agg AS u
+          GROUP BY u.acct_id, CAST(DATE_TRUNC('month', u.usg_dt) AS DATE)
+    source: |
+      rev AS r
+      JOIN tbl_org_acct_mstr AS a ON a.acct_id = r.acct_id
+      LEFT JOIN cst AS c ON c.acct_id = r.acct_id AND c.mth = r.mth
+    measure: 100.0 * (SUM(r.rev_usd) - SUM(COALESCE(c.cst_usd, 0))) / NULLIF(SUM(r.rev_usd), 0)
+    time: {sql: r.mth, label: Service month}
+    filters:
+      - {id: cost_history_only, sql: r.mth >= DATE '2026-06-01', reason: Hosting cost is recorded since June 2026}
+      - {id: exclude_deleted_lines, sql: i.is_del = 0, reason: Corrections soft delete the wrong line, in_ctes: [rev]}
+      - {id: posted_only, sql: i.inv_sts = 'POST', reason: Drafts and voided invoices are not revenue, in_ctes: [rev]}
+      - {id: exclude_deleted_accounts, sql: a.is_del = 0, reason: Soft-deleted accounts are not customers}
+      - {id: exclude_internal_accounts, sql: a.acct_typ <> 'INTERNAL_QA', reason: QA accounts are not customers}
+    dimensions: *account_dimensions
+
+  - name: cac_payback_months
+    label: CAC payback
+    description: Months of gross profit from newly signed customers needed to earn back the marketing spend that won them.
+    unit: months
+    better: down
+    synonyms: [cac payback, customer acquisition cost payback, payback period]
+    caveats:
+      - Marketing spend only; sales salaries are restricted HR data and are not included.
+      - Uses an assumed gross margin, not the measured one.
+    parameters:
+      window_months: {label: Acquisition window in months, default: 6, minimum: 1, maximum: 18}
+      margin_pct: {label: Assumed gross margin in percent, default: 80, minimum: 10, maximum: 100}
+    ctes:
+      - name: spend
+        sql: |
+          SELECT SUM(m.spnd_amt_cents / 100.0 * fx.usd_rt) AS usd
+          FROM tbl_mkt_spnd_mth AS m
+          JOIN tbl_fx_rt_dly AS fx ON fx.ccy_cd = m.ccy_cd AND fx.rt_dt = m.spnd_mth
+          WHERE m.spnd_mth > :as_of - :window_months * INTERVAL '1 month' AND m.spnd_mth <= :as_of
+      - name: new_mrr
+        sql: |
+          SELECT SUM(CASE WHEN s.bill_frq_cd = 'A' THEN s.rcr_amt_cents / 12.0 ELSE s.rcr_amt_cents END / 100.0 * fx.usd_rt) AS usd
+          FROM tbl_sub_hdr_v2 AS s
+          JOIN tbl_org_acct_mstr AS a ON a.acct_id = s.acct_id
+          JOIN tbl_fx_rt_dly AS fx ON fx.ccy_cd = s.ccy_cd AND fx.rt_dt = :as_of
+          WHERE a.crt_dt > :as_of - :window_months * INTERVAL '1 month' AND a.crt_dt <= :as_of
+            AND s.strt_dt <= :as_of AND (s.end_dt IS NULL OR s.end_dt > :as_of)
+    source: spend CROSS JOIN new_mrr
+    measure: spend.usd / NULLIF(new_mrr.usd * :margin_pct / 100.0, 0)
+    time: {label: Day, kind: snapshot}
+    filters:
+      - {id: exclude_trials, sql: s.sts_cd <> 'TRL', reason: Trials do not pay, in_ctes: [new_mrr]}
+      - {id: exclude_deleted_subscriptions, sql: s.is_del = 0, reason: Re-keyed terms leave a deleted copy behind, in_ctes: [new_mrr]}
+      - {id: exclude_deleted_accounts, sql: a.is_del = 0, reason: Soft-deleted accounts are not customers, in_ctes: [new_mrr]}
+      - {id: exclude_internal_accounts, sql: a.acct_typ <> 'INTERNAL_QA', reason: QA accounts are not customers, in_ctes: [new_mrr]}
+
+  - name: active_seats_by_tier
+    label: Active seats by tier
+    description: Seats on paid subscriptions that run on the day, by pricing tier.
+    unit: count
+    better: up
+    synonyms: [active seats, paid seats, seat count]
+    source: |
+      tbl_sub_hdr_v2 AS s
+      JOIN tbl_org_acct_mstr AS a ON a.acct_id = s.acct_id
+      JOIN tbl_plan_cat AS p ON p.plan_cd = s.plan_cd
+    measure: SUM(s.seat_qty)
+    default_dimension: plan_tier
+    time: {label: Day, kind: snapshot}
+    filters:
+      - {id: running_on_the_day, sql: s.strt_dt <= :as_of AND (s.end_dt IS NULL OR s.end_dt > :as_of), reason: Ended terms no longer hold seats}
+      - {id: exclude_trials, sql: s.sts_cd <> 'TRL', reason: Trial seats are not paid for}
+      - {id: exclude_deleted_subscriptions, sql: s.is_del = 0, reason: Re-keyed terms leave a deleted copy behind}
+      - {id: exclude_deleted_accounts, sql: a.is_del = 0, reason: Soft-deleted accounts are not customers}
+      - {id: exclude_internal_accounts, sql: a.acct_typ <> 'INTERNAL_QA', reason: QA accounts are not customers}
+    dimensions:
+      - {name: plan_tier, label: Plan tier, sql: p.tier_cd, synonyms: [tier, plan, pricing tier]}
+      - {name: segment, label: Segment, sql: a.seg_cd, synonyms: [customer segment, company size]}
+      - {name: region, label: Region, sql: a.rgn_cd, synonyms: [geography, sales region]}

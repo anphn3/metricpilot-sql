@@ -1,0 +1,456 @@
+# Hospital operations, quality and clinical revenue warehouse. Nine legacy HIS tables, seven governed KPIs.
+tenant_id: hospital-ops
+display_name: Riverside International Hospital
+industry: Healthcare provider
+description: Encounters, beds, emergency flow, readmissions, claims and charges for an accredited hospital.
+
+warehouse:
+  tenant_column: tenant_id
+  as_of: 2026-11-30
+
+guardrails:
+  max_rows: 500
+  statement_timeout_ms: 8000
+  max_joins: 8
+  max_subquery_depth: 5
+  max_plan_rows: 5000000
+  wildcard: block
+
+router:
+  frontier_if_comparison: true
+  frontier_if_no_metric: false
+  frontier_if_tables_over: 4
+  frontier_from_attempt: 2
+
+k_anonymity:
+  threshold: 5
+  complementary: true
+  tables:
+    his_pat_mstr: {subject: pat_id, record_keys: [pat_id]}
+    his_enc_hdr: {subject: pat_id, record_keys: [enc_id]}
+    his_diag_icd: {subject: pat_id, record_keys: [diag_id, enc_id]}
+    his_readm_lnk: {subject: pat_id, record_keys: [lnk_id, idx_enc_id, readm_enc_id]}
+    his_er_triage_log: {subject: enc_id, record_keys: [trg_id], label: encounters}
+    his_clm_hdr: {subject: enc_id, record_keys: [clm_id], label: encounters}
+    his_proc_chg: {subject: enc_id, record_keys: [chg_id], label: encounters}
+
+roles:
+  - name: analyst
+    label: Quality analyst
+    clearance: 1
+    tables: [his_enc_hdr, his_pat_mstr, his_dept_ward, his_bed_census_dly, his_er_triage_log, his_diag_icd, his_readm_lnk]
+    permissions: [run_simulator]
+  - name: finance_lead
+    label: Clinical revenue lead
+    clearance: 2
+    tables: [his_enc_hdr, his_pat_mstr, his_dept_ward, his_bed_census_dly, his_clm_hdr, his_proc_chg, his_readm_lnk]
+    permissions: [approve_verified_queries, run_simulator, view_all_runs]
+  - name: exec_auditor
+    label: Accreditation auditor
+    clearance: 3
+    tables: [his_enc_hdr, his_pat_mstr, his_dept_ward, his_bed_census_dly, his_er_triage_log, his_clm_hdr, his_diag_icd,
+             his_proc_chg, his_readm_lnk]
+    permissions: [reveal_pii, approve_verified_queries, run_simulator, view_all_runs]
+  - name: support_ops
+    label: Bed management
+    clearance: 1
+    tables: [his_dept_ward, his_bed_census_dly, his_enc_hdr, his_er_triage_log, his_pat_mstr]
+    permissions: []
+
+users:
+  - {user_id: linh.tran, display_name: Linh Tran, title: Quality analyst, role: analyst}
+  - {user_id: marcus.webb, display_name: Marcus Webb, title: Clinical revenue lead, role: finance_lead}
+  - {user_id: sofia.reyes, display_name: Sofia Reyes, title: Accreditation auditor, role: exec_auditor}
+  - {user_id: kenji.mori, display_name: Kenji Mori, title: Bed management, role: support_ops}
+
+tables:
+  - name: his_dept_ward
+    label: Departments
+    entity: departments
+    description: Departments and wards with their licensed beds. Closed wards stay in the table.
+    synonyms: [wards, units]
+    primary_key: [dept_id]
+    columns:
+      - {name: dept_id, type: text, description: Department id}
+      - {name: dept_nm, type: text, description: Department name, synonyms: [department, ward, unit]}
+      - name: dept_typ_cd
+        type: text
+        description: Kind of department
+        synonyms: [department type]
+        values: {IP: [inpatient ward], ICU: [intensive care], ER: [emergency department], OP: [outpatient clinic]}
+      - {name: lic_bed_cnt, type: integer, description: Licensed beds, synonyms: [licensed beds, beds, bed capacity]}
+      - {name: is_actv, type: flag, description: 1 while the department is open}
+    default_filters:
+      - {id: open_departments_only, sql: is_actv = 1, reason: Closed wards keep their row and their beds, unless_lookup: true}
+
+  - name: his_pat_mstr
+    label: Patients
+    entity: patients
+    description: Patient master. Holds protected health information and test patients.
+    synonyms: [patient master, patient registry]
+    primary_key: [pat_id]
+    columns:
+      - {name: pat_id, type: text, description: Patient id, quasi_identifier: true}
+      - {name: pat_nm, type: text, description: Patient name, sensitivity: phi, clearance: 3}
+      - {name: national_id_ssn, type: text, description: National id or social security number, sensitivity: phi, clearance: 3}
+      - {name: phone_num, type: text, description: Phone number, sensitivity: phi, clearance: 3}
+      - {name: home_addr, type: text, description: Home address, sensitivity: phi, clearance: 3}
+      - {name: dob, type: date, description: Date of birth, sensitivity: phi, clearance: 3}
+      - {name: vip_flag, type: flag, description: 1 for a patient under heightened privacy, sensitivity: phi, clearance: 3}
+      - name: sex_cd
+        type: text
+        description: Sex recorded at registration
+        synonyms: [sex, gender]
+        values: {F: [female, women], M: [male, men]}
+      - name: age_grp_cd
+        type: text
+        description: Age group
+        synonyms: [age group, age band]
+        values: {PED: [children, pediatric patients], ADL: [adults], SNR: [seniors, elderly]}
+      - {name: rgst_dt, type: date, description: Day of registration, synonyms: [registered, registration date], quasi_identifier: true}
+      - {name: is_test_pat, type: flag, description: 1 for a test patient created by IT}
+    default_filters:
+      - {id: exclude_test_patients, sql: is_test_pat = 0, reason: IT tests the system with made-up patients}
+
+  - name: his_enc_hdr
+    label: Encounters
+    entity: encounters
+    description: One row per inpatient stay, emergency visit or outpatient visit. Cancelled visits stay in the table.
+    synonyms: [visits, admissions, stays, discharges]
+    primary_key: [enc_id]
+    columns:
+      - {name: enc_id, type: text, description: Encounter id, quasi_identifier: true}
+      - {name: pat_id, type: text, description: Patient id, quasi_identifier: true}
+      - {name: dept_id, type: text, description: Department id}
+      - name: enc_typ
+        type: text
+        description: Kind of encounter
+        synonyms: [encounter type, visit type]
+        values: {IP: [inpatient, inpatient stays], ER: [emergency, emergency visits], OP: [outpatient, outpatient visits]}
+      - name: enc_sts
+        type: text
+        description: Status of the encounter
+        synonyms: [encounter status]
+        values: {DSCH: [discharged, completed], ADMT: [currently admitted, still admitted], CNCL: [cancelled, canceled], NOSH: [no-show, no-shows]}
+      - {name: adm_ts, type: timestamp, description: Admission or arrival time, synonyms: [admitted, admission date], quasi_identifier: true}
+      - {name: dsch_ts, type: timestamp, description: Discharge time; empty while admitted, synonyms: [discharged on, discharge date], quasi_identifier: true}
+      - name: dsch_disp_cd
+        type: text
+        description: Where the patient went at discharge
+        synonyms: [discharge disposition]
+        values: {HOME: [home], TRNS: [transferred, transfer], AMA: [against medical advice], EXP: [died, deceased]}
+      - name: pay_cls_cd
+        type: text
+        description: Payer class of the encounter
+        synonyms: [payer class, payer mix]
+        values: {SOC: [social insurance], COM: [commercial insurance], SLF: [self-pay], INT: [international insurance]}
+    default_filters:
+      - {id: exclude_cancelled, sql: "enc_sts NOT IN ('CNCL', 'NOSH')", reason: Cancelled visits and no-shows never took place}
+
+  - name: his_bed_census_dly
+    label: Bed census
+    entity: census snapshots
+    description: Occupied beds per department, counted twice a day (midnight and noon).
+    synonyms: [daily census, bed snapshots]
+    primary_key: [census_dt, dept_id, snap_cd]
+    columns:
+      - {name: census_dt, type: date, description: Day of the count, synonyms: [census date]}
+      - {name: dept_id, type: text, description: Department id}
+      - name: snap_cd
+        type: text
+        description: Time of the count
+        synonyms: [snapshot]
+        values: {MN: [midnight], NN: [noon]}
+      - {name: occ_bed_cnt, type: integer, description: Occupied beds, synonyms: [occupied beds]}
+      - {name: blk_bed_cnt, type: integer, description: Beds blocked for cleaning or repair, synonyms: [blocked beds]}
+    default_filters:
+      - {id: midnight_count, sql: snap_cd = 'MN', reason: The noon count would add every bed a second time}
+
+  - name: his_er_triage_log
+    label: Emergency triage
+    entity: triage records
+    description: Arrival, triage and provider times of every emergency visit.
+    synonyms: [triage log, er arrivals, emergency arrivals]
+    primary_key: [trg_id]
+    columns:
+      - {name: trg_id, type: text, description: Triage id, quasi_identifier: true}
+      - {name: enc_id, type: text, description: Encounter id, quasi_identifier: true}
+      - {name: arr_ts, type: timestamp, description: Arrival time, synonyms: [arrived, arrival], quasi_identifier: true}
+      - {name: trg_ts, type: timestamp, description: Time of triage, quasi_identifier: true}
+      - {name: prov_seen_ts, type: timestamp, description: Time a provider first saw the patient; empty when the patient left first, quasi_identifier: true}
+      - {name: acuity_lvl, type: integer, description: Triage acuity from 1 (resuscitation) to 5 (non-urgent), synonyms: [acuity, acuity level, triage level]}
+      - {name: lwbs_flag, type: flag, description: 1 when the patient left without being seen, synonyms: [left without being seen]}
+
+  - name: his_clm_hdr
+    label: Claims
+    entity: claims
+    description: Insurance claims. Each resubmission adds a row with a higher version number.
+    synonyms: [insurance claims, claim submissions]
+    primary_key: [clm_id, clm_ver_num]
+    columns:
+      - {name: clm_id, type: text, description: Claim id; the same on every resubmission, quasi_identifier: true}
+      - {name: clm_ver_num, type: integer, description: Version of the claim; the highest one is current}
+      - {name: enc_id, type: text, description: Encounter id, quasi_identifier: true}
+      - name: payer_cd
+        type: text
+        description: Payer of the claim
+        synonyms: [payer, insurer]
+        values: {NHI: [national health insurance], AXI: [axis assurance], BLU: [blue harbor], GLB: [globalcare]}
+      - {name: sbmt_dt, type: date, description: Day of submission, synonyms: [submitted, submission date]}
+      - name: clm_sts
+        type: text
+        description: Decision on this version
+        synonyms: [claim status]
+        values: {PAID: [paid], DENY: [denied], PEND: [pending]}
+      - name: dnl_rsn_cd
+        type: text
+        description: Reason of a denial
+        synonyms: [denial reason, denial code]
+        values: {AUTH: [missing authorization], CODE: [coding error], ELIG: [not eligible], DOCS: [missing documents]}
+      - {name: bill_amt_usd, type: numeric, description: Billed amount in USD, synonyms: [billed amount]}
+      - {name: paid_amt_usd, type: numeric, description: Paid amount in USD, synonyms: [paid amount]}
+    aggregation_rules:
+      - id: latest_version_only
+        when_aggregating: ['*']
+        require_columns: [clm_ver_num]
+        reason: A resubmitted claim has one row per version
+
+  - name: his_diag_icd
+    label: Diagnoses
+    entity: diagnoses
+    description: ICD-10 diagnoses per encounter. Behavioural-health and HIV diagnoses are restricted.
+    synonyms: [icd-10 codes, conditions, diagnosis codes]
+    primary_key: [diag_id]
+    columns:
+      - {name: diag_id, type: text, description: Diagnosis row id, quasi_identifier: true}
+      - {name: enc_id, type: text, description: Encounter id, quasi_identifier: true}
+      - {name: pat_id, type: text, description: Patient id, quasi_identifier: true}
+      - {name: icd10_cd, type: text, description: ICD-10 code, synonyms: [icd-10 code, icd code, diagnosis code]}
+      - {name: icd10_desc, type: text, description: Name of the diagnosis, synonyms: [diagnosis, condition]}
+      - {name: dx_seq, type: integer, description: 1 for the primary diagnosis}
+      - {name: is_sens_dx, type: flag, description: 1 for a restricted diagnosis, sensitivity: phi, clearance: 3}
+    row_policy:
+      id: withhold_sensitive_diagnoses
+      sql: is_sens_dx = 0
+      reason: Behavioural-health, substance-use and HIV diagnoses need a stated purpose
+      sensitive_values: {column: icd10_cd, prefixes: [F, B20, Z21]}
+
+  - name: his_proc_chg
+    label: Charges
+    entity: charge lines
+    description: Procedure charges with the contractual adjustment of the payer. Reversed lines stay in the table.
+    synonyms: [procedure charges, billing lines]
+    primary_key: [chg_id]
+    columns:
+      - {name: chg_id, type: text, description: Charge line id, quasi_identifier: true}
+      - {name: enc_id, type: text, description: Encounter id, quasi_identifier: true}
+      - {name: proc_cd, type: text, description: Procedure code}
+      - {name: proc_nm, type: text, description: Procedure name, synonyms: [procedure]}
+      - {name: chg_dt, type: date, description: Day of the charge, synonyms: [charge date, charged]}
+      - {name: gross_chg_amt, type: numeric, description: Gross charge in USD, synonyms: [gross charges, gross charge]}
+      - {name: cntr_adj_amt, type: numeric, description: Contractual adjustment in USD that the payer does not pay, synonyms: [contractual adjustment]}
+      - name: chg_sts
+        type: text
+        description: Status of the charge line
+        synonyms: [charge status]
+        values: {POST: [posted], RVSD: [reversed]}
+    default_filters:
+      - {id: posted_charges_only, sql: chg_sts = 'POST', reason: Reversed lines were billed in error}
+
+  - name: his_readm_lnk
+    label: Readmission links
+    entity: readmission links
+    description: Links a discharge to the next inpatient stay of the same patient within 90 days, planned or not.
+    synonyms: [readmissions, return visits]
+    primary_key: [lnk_id]
+    columns:
+      - {name: lnk_id, type: text, description: Link id, quasi_identifier: true}
+      - {name: pat_id, type: text, description: Patient id, quasi_identifier: true}
+      - {name: idx_enc_id, type: text, description: Encounter of the first stay, quasi_identifier: true}
+      - {name: readm_enc_id, type: text, description: Encounter of the return, quasi_identifier: true}
+      - {name: gap_days, type: integer, description: Days between discharge and return; 0 is a same-day transfer, synonyms: [days to readmission]}
+      - {name: is_planned_readm, type: flag, description: 1 when the return was scheduled}
+    default_filters:
+      - {id: unplanned_only, sql: is_planned_readm = 0, reason: Scheduled returns are part of the treatment plan}
+
+joins:
+  - {left: his_enc_hdr, right: his_pat_mstr, condition: his_enc_hdr.pat_id = his_pat_mstr.pat_id, cardinality: many_to_one}
+  - {left: his_enc_hdr, right: his_dept_ward, condition: his_enc_hdr.dept_id = his_dept_ward.dept_id, cardinality: many_to_one}
+  - {left: his_bed_census_dly, right: his_dept_ward, condition: his_bed_census_dly.dept_id = his_dept_ward.dept_id, cardinality: many_to_one}
+  - {left: his_er_triage_log, right: his_enc_hdr, condition: his_er_triage_log.enc_id = his_enc_hdr.enc_id, cardinality: one_to_one}
+  - {left: his_clm_hdr, right: his_enc_hdr, condition: his_clm_hdr.enc_id = his_enc_hdr.enc_id, cardinality: many_to_one}
+  - {left: his_diag_icd, right: his_enc_hdr, condition: his_diag_icd.enc_id = his_enc_hdr.enc_id, cardinality: many_to_one}
+  - {left: his_proc_chg, right: his_enc_hdr, condition: his_proc_chg.enc_id = his_enc_hdr.enc_id, cardinality: many_to_one}
+  - {left: his_readm_lnk, right: his_enc_hdr, condition: his_readm_lnk.idx_enc_id = his_enc_hdr.enc_id, cardinality: one_to_one}
+
+kpis:
+  - name: average_length_of_stay_days
+    label: Average length of stay
+    description: Mean days from admission to discharge of completed inpatient stays.
+    unit: days
+    better: down
+    synonyms: [alos, length of stay, average length of stay, los]
+    caveats:
+      - Patients still in the hospital are not counted; their stay has no length yet.
+    source: |
+      his_enc_hdr AS e
+      JOIN his_pat_mstr AS p ON p.pat_id = e.pat_id
+    measure: AVG(EXTRACT(EPOCH FROM (e.dsch_ts - e.adm_ts)) / 86400.0)
+    time: {sql: e.dsch_ts, label: Discharge date}
+    filters:
+      - {id: inpatient_only, sql: e.enc_typ = 'IP', reason: Emergency and outpatient visits have no stay}
+      - {id: discharged_only, sql: e.enc_sts = 'DSCH', reason: Cancelled and running stays have no length}
+      - {id: exclude_test_patients, sql: p.is_test_pat = 0, reason: IT tests the system with made-up patients}
+    dimensions: &stay_dimensions
+      - {name: department, label: Department, sql: d.dept_nm, join: JOIN his_dept_ward AS d ON d.dept_id = e.dept_id, synonyms: [ward, unit, dept]}
+      - {name: payer_class, label: Payer class, sql: e.pay_cls_cd, synonyms: [payer mix, payer]}
+      - {name: age_group, label: Age group, sql: p.age_grp_cd, synonyms: [age band]}
+
+  - name: readmission_rate_30d_pct
+    label: 30-day unplanned readmission rate
+    description: Share of inpatient discharges followed by an unplanned inpatient stay within 30 days.
+    unit: percent
+    better: down
+    synonyms: [readmission rate, 30-day readmission, 30-day readmission rate, readmissions]
+    caveats:
+      - Planned returns and same-day transfers do not count.
+      - Discharges of the last 30 days are left out; their window is still open.
+    parameters:
+      lookback_days: {label: Readmission window in days, default: 30, minimum: 1, maximum: 90}
+    ctes:
+      - name: readm
+        sql: |
+          SELECT DISTINCT l.idx_enc_id
+          FROM his_readm_lnk AS l
+          JOIN his_enc_hdr AS r ON r.enc_id = l.readm_enc_id
+          WHERE l.gap_days <= :lookback_days
+    source: |
+      his_enc_hdr AS e
+      JOIN his_pat_mstr AS p ON p.pat_id = e.pat_id
+      LEFT JOIN readm AS q ON q.idx_enc_id = e.enc_id
+    measure: 100.0 * COUNT(q.idx_enc_id) / NULLIF(COUNT(*), 0)
+    time: {sql: e.dsch_ts, label: Discharge date}
+    filters:
+      - {id: unplanned_only, sql: l.is_planned_readm = 0, reason: Scheduled returns are part of the treatment plan, in_ctes: [readm]}
+      - {id: exclude_same_day_transfers, sql: l.gap_days >= 1, reason: A same-day move is one stay, in_ctes: [readm]}
+      - {id: return_took_place, sql: r.enc_sts <> 'CNCL', reason: A cancelled return is not a readmission, in_ctes: [readm]}
+      - {id: inpatient_only, sql: e.enc_typ = 'IP', reason: Only inpatient discharges can be readmitted}
+      - {id: discharged_only, sql: e.enc_sts = 'DSCH', reason: Cancelled and running stays have no discharge}
+      - {id: alive_at_discharge, sql: e.dsch_disp_cd <> 'EXP', reason: A patient who died cannot return}
+      - {id: complete_follow_up, sql: e.dsch_ts < :as_of - :lookback_days * INTERVAL '1 day', reason: The window of a recent discharge is still open}
+      - {id: exclude_test_patients, sql: p.is_test_pat = 0, reason: IT tests the system with made-up patients}
+    dimensions: *stay_dimensions
+
+  - name: bed_occupancy_rate_pct
+    label: Bed occupancy
+    description: Occupied beds at midnight as a share of the licensed beds of open departments.
+    unit: percent
+    better: neutral
+    synonyms: [occupancy, bed occupancy, occupancy rate, bed occupancy rate]
+    source: |
+      his_bed_census_dly AS c
+      JOIN his_dept_ward AS d ON d.dept_id = c.dept_id
+    measure: 100.0 * SUM(c.occ_bed_cnt) / NULLIF(SUM(d.lic_bed_cnt), 0)
+    time: {sql: c.census_dt, label: Census date}
+    filters:
+      - {id: midnight_count, sql: c.snap_cd = 'MN', reason: The official census is the midnight one}
+      - {id: open_departments_only, sql: d.is_actv = 1, reason: Closed wards keep their row and their beds}
+    dimensions:
+      - {name: department, label: Department, sql: d.dept_nm, synonyms: [ward, unit, dept]}
+
+  - name: er_wait_time_p95_min
+    label: Emergency wait, 95th percentile
+    description: Minutes from arrival to the first provider that 95 percent of emergency patients stay under.
+    unit: minutes
+    better: down
+    synonyms: [er wait, er wait time, emergency wait time, p95 wait, door to provider]
+    caveats:
+      - Patients who left without being seen have no wait time and are not in it.
+    source: |
+      his_er_triage_log AS t
+      JOIN his_enc_hdr AS e ON e.enc_id = t.enc_id
+      JOIN his_pat_mstr AS p ON p.pat_id = e.pat_id
+    measure: PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (t.prov_seen_ts - t.arr_ts)) / 60.0)
+    time: {sql: t.arr_ts, label: Arrival date}
+    filters:
+      - {id: seen_by_a_provider, sql: t.prov_seen_ts IS NOT NULL, reason: Patients who left have no wait time}
+      - {id: exclude_cancelled, sql: "e.enc_sts NOT IN ('CNCL', 'NOSH')", reason: Cancelled visits never took place}
+      - {id: exclude_test_patients, sql: p.is_test_pat = 0, reason: IT tests the system with made-up patients}
+    dimensions:
+      - {name: acuity, label: Acuity, sql: t.acuity_lvl, synonyms: [acuity level, triage level]}
+      - {name: age_group, label: Age group, sql: p.age_grp_cd, synonyms: [age band]}
+
+  - name: claim_denial_rate_pct
+    label: Claim denial rate
+    description: Share of decided claims whose latest version was denied.
+    unit: percent
+    better: down
+    synonyms: [denial rate, denied claims rate, claim denials, net claim denial rate]
+    caveats:
+      - A claim that was denied and paid after resubmission counts as paid.
+      - Pending claims are not decided yet and are left out.
+    ctes:
+      - name: ranked
+        sql: |
+          SELECT c.clm_id, c.enc_id, c.payer_cd, c.clm_sts, c.sbmt_dt,
+                 ROW_NUMBER() OVER (PARTITION BY c.clm_id ORDER BY c.clm_ver_num DESC) AS ver_rank
+          FROM his_clm_hdr AS c
+    source: |
+      ranked AS c
+      JOIN his_enc_hdr AS e ON e.enc_id = c.enc_id
+      JOIN his_pat_mstr AS p ON p.pat_id = e.pat_id
+    measure: 100.0 * COUNT(CASE WHEN c.clm_sts = 'DENY' THEN 1 END) / NULLIF(COUNT(*), 0)
+    time: {sql: c.sbmt_dt, label: Submission date}
+    filters:
+      - {id: latest_version_only, sql: c.ver_rank = 1, reason: A resubmission replaces the version before it}
+      - {id: decided_only, sql: "c.clm_sts IN ('PAID', 'DENY')", reason: Pending claims are not decided yet}
+      - {id: exclude_cancelled, sql: "e.enc_sts NOT IN ('CNCL', 'NOSH')", reason: Cancelled visits never took place}
+      - {id: exclude_test_patients, sql: p.is_test_pat = 0, reason: IT tests the system with made-up patients}
+    dimensions:
+      - {name: payer, label: Payer, sql: c.payer_cd, synonyms: [insurer, insurance company]}
+      - {name: department, label: Department, sql: d.dept_nm, join: JOIN his_dept_ward AS d ON d.dept_id = e.dept_id, synonyms: [ward, unit, dept]}
+
+  - name: net_revenue_per_encounter_usd
+    label: Net revenue per encounter
+    description: Charges after contractual adjustments, divided by the encounters that were charged, in USD.
+    unit: usd
+    better: up
+    synonyms: [net revenue per encounter, revenue per encounter, revenue per visit, average revenue per encounter]
+    caveats:
+      - Expected revenue from charges, not cash received from payers.
+    source: |
+      his_proc_chg AS g
+      JOIN his_enc_hdr AS e ON e.enc_id = g.enc_id
+      JOIN his_pat_mstr AS p ON p.pat_id = e.pat_id
+    measure: SUM(g.gross_chg_amt - g.cntr_adj_amt) / NULLIF(COUNT(DISTINCT g.enc_id), 0)
+    time: {sql: g.chg_dt, label: Charge date}
+    filters:
+      - {id: posted_charges_only, sql: g.chg_sts = 'POST', reason: Reversed lines were billed in error}
+      - {id: exclude_cancelled, sql: "e.enc_sts NOT IN ('CNCL', 'NOSH')", reason: Cancelled visits never took place}
+      - {id: exclude_test_patients, sql: p.is_test_pat = 0, reason: IT tests the system with made-up patients}
+    dimensions:
+      - {name: department, label: Department, sql: d.dept_nm, join: JOIN his_dept_ward AS d ON d.dept_id = e.dept_id, synonyms: [ward, unit, dept]}
+      - {name: payer_class, label: Payer class, sql: e.pay_cls_cd, synonyms: [payer mix, payer]}
+      - {name: encounter_type, label: Encounter type, sql: e.enc_typ, synonyms: [visit type]}
+
+  - name: encounter_volume_by_dept
+    label: Encounter volume by department
+    description: Encounters that took place, by department.
+    unit: count
+    better: neutral
+    synonyms: [encounter volume, patient volume, visit volume, number of encounters]
+    source: |
+      his_enc_hdr AS e
+      JOIN his_pat_mstr AS p ON p.pat_id = e.pat_id
+      JOIN his_dept_ward AS d ON d.dept_id = e.dept_id
+    measure: COUNT(*)
+    default_dimension: department
+    time: {sql: e.adm_ts, label: Admission date}
+    filters:
+      - {id: exclude_cancelled, sql: "e.enc_sts NOT IN ('CNCL', 'NOSH')", reason: Cancelled visits and no-shows never took place}
+      - {id: exclude_test_patients, sql: p.is_test_pat = 0, reason: IT tests the system with made-up patients}
+    dimensions:
+      - {name: department, label: Department, sql: d.dept_nm, synonyms: [ward, unit, dept]}
+      - {name: encounter_type, label: Encounter type, sql: e.enc_typ, synonyms: [visit type]}
+      - {name: payer_class, label: Payer class, sql: e.pay_cls_cd, synonyms: [payer mix, payer]}
+      - {name: age_group, label: Age group, sql: p.age_grp_cd, synonyms: [age band]}
