@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from metricpilot.core.jsonutil import sha256_hex
+from metricpilot.core.jsonutil import canonical_json, sha256_hex
 from metricpilot.sql.verdict import KAnonymityPlan, SuppressedCell
 
 ColumnKind = Literal["number", "text", "date", "timestamp", "boolean"]
@@ -46,7 +46,30 @@ class ResultSet(BaseModel):
 
     @property
     def digest(self) -> str:
+        """Of exactly these rows, for the seal."""
         return sha256_hex(self.model_dump(mode="json"))
+
+    @property
+    def fingerprint(self) -> str:
+        """Of the answer: row order and the last digits of a sum do not count, since both vary from run to run."""
+        rows = sorted(canonical_json([_rounded(cell) for cell in row]) for row in self.rows)
+        return sha256_hex([[column.name for column in self.columns], rows])
+
+    def in_order(self) -> ResultSet:
+        """Without ORDER BY, rows come back as the threads finish. Sorted, the same query always looks the same."""
+        return self.model_copy(update={"rows": sorted(self.rows, key=_sort_key)})
+
+    def cells(self, column: str) -> list[Cell]:
+        index = [item.name for item in self.columns].index(column)
+        return [row[index] for row in self.rows]
+
+
+def _rounded(cell: Cell) -> Cell:
+    return f"{cell:.9g}" if isinstance(cell, int | float) and not isinstance(cell, bool) else cell
+
+
+def _sort_key(row: Sequence[Cell]) -> list[tuple[bool, bool, Any]]:
+    return [(cell is None, isinstance(cell, str), 0 if cell is None else cell) for cell in row]
 
 
 def build_result(names: Sequence[str], rows: Sequence[Sequence[Any]]) -> ResultSet:
@@ -97,8 +120,8 @@ def _number(value: int | float | Decimal) -> int | float | str:
 def apply_k_anonymity(result: ResultSet, plan: KAnonymityPlan) -> ResultSet:
     """Withholds every number that stands for 1 to k-1 people and drops the hidden counters.
 
-    Rows with a withheld cell go last. Left in place, their position in a sorted result would tell between which two
-    visible values the hidden one lies.
+    Rows with a withheld cell go last, sorted by what is still visible. Left in place, their position in a sorted
+    result would tell between which two visible values the hidden one lies, and which of two hidden ones is larger.
     """
     k = plan.threshold
     names = [column.name for column in result.columns]
@@ -130,7 +153,8 @@ def apply_k_anonymity(result: ResultSet, plan: KAnonymityPlan) -> ResultSet:
         for position, row in enumerate(rows)
     ]
     touched = {position for position, _ in masked}
-    order = sorted(range(len(rows)), key=lambda position: position in touched)
+    order = [position for position in range(len(rows)) if position not in touched]
+    order += sorted(touched, key=lambda position: _sort_key(shown[position]))
     return ResultSet(
         columns=[result.columns[index] for index in keep],
         rows=[shown[position] for position in order],

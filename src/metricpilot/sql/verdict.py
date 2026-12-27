@@ -14,9 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field
 # advice:     runs, but ignores a rule of the semantic layer. Goes back to the model while attempts are left, and is
 #             shown next to the result otherwise.
 Severity = Literal["security", "denied", "repairable", "advice"]
-FilterState = Literal[
-    "applied", "different", "missing"
-]  # different: the query decides about it in its own way
+# different: the query decides about it in its own way. not_needed: the table is only read to look something up.
+FilterState = Literal["applied", "different", "missing", "not_needed"]
 RewriteKind = Literal["tenant_filter", "row_limit", "wildcard", "row_policy", "clock", "k_anonymity"]
 
 
@@ -58,18 +57,26 @@ class KAnonymityPlan(BaseModel):
 
 
 class FilterUse(BaseModel):
-    """One condition of a metric's definition, and what the query does with it."""
+    """One condition that a metric or a table comes with, and what the query does with it."""
 
     id: str
     sql: str
     reason: str
     state: FilterState
+    table: str | None = None  # for the conditions of a table
 
 
 class MetricUse(BaseModel):
     name: str
     label: str
     filters: list[FilterUse] = []
+
+
+class OutputColumn(BaseModel):
+    """A column of the result and every physical column its value depends on."""
+
+    name: str
+    sources: list[str]  # table.column
 
 
 class Verdict(BaseModel):
@@ -82,7 +89,10 @@ class Verdict(BaseModel):
     plan_sql: str | None = Field(default=None, exclude=True)  # what EXPLAIN gets to see
     tables: list[str] = []
     columns: list[str] = []  # table.column, as read by the statement
+    outputs: list[OutputColumn] = []
     metrics: list[MetricUse] = []
+    table_filters: list[FilterUse] = []
+    ordered: bool = False  # the statement itself sorts its rows
     row_limit: int | None = None
     limit_added: bool = False  # the ceiling came from the guard, not from the question
     k_anonymity: KAnonymityPlan | None = None

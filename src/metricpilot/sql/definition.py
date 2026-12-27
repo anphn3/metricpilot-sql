@@ -1,7 +1,7 @@
 """Does a query follow the definition of a metric? And what would it be under another definition?
 
 A condition is recognised by what it tests: the physical columns behind it, through any alias, CTE or derived table,
-and the literals in it. So a model may rename things or move a condition into a join and still follow the definition,
+the literals in it, and the comparisons between them. So a model may rename things or move a condition into a join and still follow the definition,
 and a change to the definition can be carried over to a query that somebody approved months ago.
 """
 
@@ -37,9 +37,15 @@ class Condition:
     node: exp.Expr
     origins: frozenset[Origin]
     literals: tuple[str, ...]
+    comparisons: tuple[str, ...]
 
     def same_as(self, other: Condition) -> bool:
-        return self.origins == other.origins and self.literals == other.literals
+        """The same test in other words counts as a different one: the query then has made its own decision."""
+        return (self.origins, self.literals, self.comparisons) == (
+            other.origins,
+            other.literals,
+            other.comparisons,
+        )
 
 
 def row_conditions(resolved: ResolvedQuery) -> list[Condition]:
@@ -63,7 +69,15 @@ def _cell_conditions(resolved: ResolvedQuery) -> list[Condition]:
 
 
 def _condition(resolved: ResolvedQuery, node: exp.Expr) -> Condition:
-    return Condition(node, resolved.origins(node), _literals(node))
+    comparisons = sorted(type(part).__name__ for part in node.find_all(exp.Predicate, exp.Not, exp.Or))
+    return Condition(node, resolved.origins(node), _literals(node), tuple(comparisons))
+
+
+def standalone(node: exp.Expr, table: str) -> Condition:
+    """A condition written about one table, outside of any query."""
+    origins = frozenset((table, column.name) for column in node.find_all(exp.Column))
+    comparisons = sorted(type(part).__name__ for part in node.find_all(exp.Predicate, exp.Not, exp.Or))
+    return Condition(node, origins, _literals(node), tuple(comparisons))
 
 
 def _literals(node: exp.Expr) -> tuple[str, ...]:
@@ -187,10 +201,7 @@ def carry_over(
     """The query as it would have been written under the changed definition, with everything else left alone."""
     schema = full_schema(tenant)
     tree = parse_fragment(sql)
-    originals: dict[int, exp.Expr] = {}
-    for index, node in enumerate(tree.walk()):
-        node.meta[_TAG] = index  # survives the copy that name resolution works on
-        originals[index] = node
+    originals = _tag(tree)
     resolved = resolve(tree, schema)
     conditions = row_conditions(resolved)
     applied: list[str] = []
@@ -217,9 +228,35 @@ def carry_over(
             for condition in chain.from_iterable(parts):
                 _drop(originals[condition.node.meta[_TAG]])
         (applied if all(parts) else not_found).append(f"without `{item.sql}`")
-    for node in tree.walk():
-        node.meta.pop(_TAG, None)
     return Carried(tree.sql(CANONICAL_DIALECT, pretty=True), applied, not_found)
+
+
+def rename_column(sql: str, tenant: TenantModel, table: str, column: str, name: str) -> str:
+    """The query with one physical column under another name. A column of the same name elsewhere keeps its own."""
+    tree = parse_fragment(sql)
+    originals = _tag(tree)
+    resolved = resolve(tree, full_schema(tenant))
+    for scope in resolved.scopes:
+        for node in scope.columns:
+            source = resolved.source_of(node)
+            original = originals.get(node.meta.get(_TAG, -1))
+            if (
+                original is not None
+                and isinstance(source, exp.Table)
+                and (source.name, node.name) == (table, column)
+            ):
+                original.set("this", exp.to_identifier(name))
+    return tree.sql(CANONICAL_DIALECT, pretty=True)
+
+
+def _tag(tree: exp.Expr) -> dict[int, exp.Expr]:
+    """Numbers the nodes. The number survives the copy that name resolution works on, so its findings can be traced
+    back to the query as it was written."""
+    originals: dict[int, exp.Expr] = {}
+    for index, node in enumerate(tree.walk()):
+        node.meta[_TAG] = index
+        originals[index] = node
+    return originals
 
 
 @dataclass(frozen=True)

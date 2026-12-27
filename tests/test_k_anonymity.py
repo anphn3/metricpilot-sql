@@ -278,3 +278,19 @@ def test_two_labels_are_protected_along_both() -> None:
 def test_masked_rows_go_last_so_their_rank_says_nothing() -> None:
     result = _masked([("a", 90, 90, 90), ("b", 2, 2, 2), ("c", 1, 1, 1), ("d", 50, 50, 50)], ["w"])
     assert [row[0] for row in result.rows] == ["a", "d", "b", "c"]
+
+
+def test_masked_rows_do_not_keep_the_order_of_their_values() -> None:
+    """Sorted by size, the hidden rows would say that c has more patients than b."""
+    result = _masked([("a", 90, 90, 90), ("d", 50, 50, 50), ("c", 2, 2, 2), ("b", 1, 1, 1)], ["w"])
+    assert [row[0] for row in result.rows] == ["a", "d", "b", "c"]
+
+
+async def test_sorting_up_or_down_hides_the_same(desk: Callable[..., Desk]) -> None:
+    sql = """SELECT x.icd10_desc AS diagnosis, COUNT(DISTINCT x.pat_id) AS patients FROM his_diag_icd AS x
+             JOIN his_enc_hdr AS e ON e.enc_id = x.enc_id WHERE e.enc_sts <> 'CNCL' AND e.adm_ts >= DATE '2026-11-24'
+             GROUP BY x.icd10_desc ORDER BY patients {}, diagnosis"""
+    up, down = [await desk("linh.tran").ask(sql.format(way)) for way in ("ASC", "DESC")]
+    withheld = [[row[0] for row in result.rows if row[1] == MARKER] for result in (up, down)]
+    assert len(withheld[0]) > 1
+    assert withheld[0] == withheld[1] == sorted(str(name) for name in withheld[0])

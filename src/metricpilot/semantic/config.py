@@ -264,7 +264,7 @@ class RouterRules(_Model):
 
     frontier_if_comparison: bool = True
     frontier_if_no_metric: bool = False
-    frontier_if_tables_over: int = Field(default=4, ge=1)
+    frontier_if_tables_over: int = Field(default=4, ge=1)  # tables among the ten best matches
     frontier_from_attempt: int = Field(default=2, ge=1, le=3)
 
 

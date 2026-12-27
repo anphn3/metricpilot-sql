@@ -62,6 +62,10 @@ class WarehouseEngine(Protocol):
     async def close(self) -> None: ...
 
 
+def _settled(result: ResultSet, query: GovernedQuery) -> ResultSet:
+    return result if query.ordered else result.in_order()
+
+
 def _too_expensive(estimate: int, query: GovernedQuery) -> WarehouseError:
     return WarehouseError(
         f"The planner expects {estimate:,} rows in one step; the limit is {query.max_plan_rows:,}. "
@@ -92,7 +96,7 @@ class DuckDBEngine:
             started = time.perf_counter()
             estimate, names, rows = await asyncio.to_thread(self._execute, query)
             elapsed = (time.perf_counter() - started) * 1000
-        return Execution(build_result(names, rows), elapsed, estimate)
+        return Execution(_settled(build_result(names, rows), query), elapsed, estimate)
 
     def _execute(self, query: GovernedQuery) -> tuple[int, list[str], list[tuple[Any, ...]]]:
         cursor = self._connection.cursor()
@@ -119,7 +123,8 @@ class DuckDBEngine:
         except duckdb.InterruptException as exc:
             raise _timed_out(query) from exc
         except duckdb.Error as exc:
-            raise WarehouseError(_first_line(exc), details={"kind": type(exc).__name__}) from exc
+            message = _without_data(_first_line(exc), query.sql)
+            raise WarehouseError(message, details={"kind": type(exc).__name__}) from exc
         finally:
             done.set()
             watchdog.join()  # it must not touch the cursor once that is closed
@@ -189,9 +194,11 @@ class PostgresEngine:
         except asyncpg.PostgresConnectionError as exc:
             raise WarehouseUnavailableError(f"lost the warehouse connection: {_first_line(exc)}") from exc
         except asyncpg.PostgresError as exc:
-            raise WarehouseError(_first_line(exc), details={"kind": type(exc).__name__}) from exc
+            message = _without_data(_first_line(exc), query.sql)
+            raise WarehouseError(message, details={"kind": type(exc).__name__}) from exc
         elapsed = (time.perf_counter() - started) * 1000
-        return Execution(build_result(names, [tuple(record) for record in records]), elapsed, estimate)
+        result = build_result(names, [tuple(record) for record in records])
+        return Execution(_settled(result, query), elapsed, estimate)
 
     async def ping(self) -> str:
         pool = await self._connected()
@@ -218,6 +225,15 @@ def _first_line(exc: BaseException) -> str:
     """Enough for the model to fix its query. Position markers and hints with file paths stay out."""
     lines = [line.strip() for line in str(exc).splitlines() if line.strip()]
     return lines[0][:400] if lines else type(exc).__name__
+
+
+_QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"|(?<![\w.])-?\d+(?:\.\d+)?(?![\w.])")
+
+
+def _without_data(message: str, sql: str) -> str:
+    """`Could not convert string 'Rosa Diaz' to INT32` would carry a cell to the model and into the trace. Whatever
+    a message quotes stays only if the query says it too."""
+    return _QUOTED.sub(lambda match: match[0] if match[0].strip("'\"") in sql else "…", message)
 
 
 def build_engine(settings: Settings) -> WarehouseEngine:

@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from metricpilot.core.errors import ConfigError, WarehouseError, WarehouseTimeoutError
-from metricpilot.sql.engine import DuckDBEngine
+from metricpilot.sql.engine import DuckDBEngine, _without_data
 from metricpilot.sql.resultset import build_result
 from metricpilot.sql.sandbox import GovernedQuery
 from scripts.seed_warehouses import seed_fingerprint
@@ -126,3 +126,59 @@ def test_values_of_both_engines_end_up_the_same() -> None:
     assert kinds == ["number", "number", "date", "timestamp", "date", "number", "boolean", "text"]
     assert result.rows[0] == [12, 0.125, "2026-03-01", "2026-03-01 08:05:00", "2026-03-01", 1.5, True, "x"]
     assert result.rows[1] == [None] * 8
+
+
+@pytest.mark.parametrize(
+    ("message", "sql", "shown"),
+    [
+        (
+            "Conversion Error: Could not convert string 'Rosa Diaz' to INT32",
+            "SELECT CAST(x AS INT) FROM t",
+            "Conversion Error: Could not convert string … to INT32",
+        ),
+        (
+            'invalid input syntax for type integer: "1984-02-11"',
+            "SELECT CAST(x AS INT) FROM t",
+            "invalid input syntax for type integer: …",
+        ),
+        (
+            "Out of Range Error: Overflow in multiplication of INT32 (91823 * 40000)!",
+            "SELECT x * 40000 FROM t",
+            "Out of Range Error: Overflow in multiplication of INT32 (… * 40000)!",
+        ),
+        (
+            'Binder Error: column "prio_cd" must appear in the GROUP BY clause',
+            "SELECT prio_cd, COUNT(*) FROM t",
+            'Binder Error: column "prio_cd" must appear in the GROUP BY clause',
+        ),
+    ],
+)
+def test_an_error_message_repeats_only_what_the_query_says(message: str, sql: str, shown: str) -> None:
+    assert _without_data(message, sql) == shown
+
+
+async def test_a_failed_conversion_does_not_show_the_value(desk: Callable[..., Desk]) -> None:
+    """The oldest trick there is: cast a text to a number and read the text in the error."""
+    maya = desk("maya.chen")
+    name = (await maya.ask("SELECT acct_nm FROM tbl_org_acct_mstr WHERE is_del = 0 LIMIT 1")).rows[0][0]
+    assert isinstance(name, str)
+    with pytest.raises(WarehouseError) as caught:
+        await maya.ask("SELECT SUM(CAST(acct_nm AS INTEGER)) FROM tbl_org_acct_mstr WHERE is_del = 0")
+    names = {row[0] for row in (await maya.ask("SELECT acct_nm FROM tbl_org_acct_mstr")).rows}
+    assert not [item for item in names if str(item) in caught.value.message]
+
+
+async def test_the_same_query_gives_the_same_rows_in_the_same_order(desk: Callable[..., Desk]) -> None:
+    sql = "SELECT ctry_cd, ind_cd, COUNT(*) AS n FROM tbl_org_acct_mstr WHERE is_del = 0 GROUP BY ctry_cd, ind_cd"
+    results = [await desk("maya.chen").ask(sql) for _ in range(5)]
+    assert len({result.digest for result in results}) == 1
+    backwards = await desk("maya.chen").ask(f"{sql} ORDER BY ctry_cd DESC, ind_cd DESC")
+    assert backwards.rows == results[0].rows[::-1]  # its own order is left alone
+    assert backwards.fingerprint == results[0].fingerprint
+
+
+def test_a_fingerprint_forgives_the_last_digits_and_nothing_else() -> None:
+    first = build_result(["dept", "usd"], [("ICU", 0.1 + 0.2), ("ER", 5)])
+    assert first.fingerprint == build_result(["dept", "usd"], [("ER", 5.0), ("ICU", 0.3)]).fingerprint
+    assert first.fingerprint != build_result(["dept", "usd"], [("ER", 5.0), ("ICU", 0.3001)]).fingerprint
+    assert first.fingerprint != build_result(["dept", "eur"], [("ER", 5.0), ("ICU", 0.3)]).fingerprint

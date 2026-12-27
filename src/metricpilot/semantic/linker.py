@@ -16,7 +16,7 @@ from typing import Literal
 from pydantic import BaseModel
 from sqlglot import exp
 
-from metricpilot.semantic.access import AccessView
+from metricpilot.semantic.access import AccessView, ViewKey
 from metricpilot.semantic.compiler import parse_fragment, references
 from metricpilot.semantic.config import Cardinality, Column, Join, Kpi, Table
 from metricpilot.semantic.embeddings import Embedder, Vector, VectorStore, dot
@@ -172,7 +172,7 @@ class SchemaLinker:
         self._embedder, self._reranker = embedder, reranker
         self._store = store or VectorStore(embedder)
         self._lexical, self._dense, self._budget = lexical, dense, budget
-        self._indexes: dict[tuple[str, str, str, bool], _Index] = {}
+        self._indexes: dict[ViewKey, _Index] = {}
         self._lock = threading.Lock()
 
     @property

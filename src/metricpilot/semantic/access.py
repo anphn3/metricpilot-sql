@@ -6,13 +6,20 @@ model, so a table or column that is not in the view has no way into a prompt, a 
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import cached_property
+from types import MappingProxyType
 
 from metricpilot.core.auth import Principal, principal_for
 from metricpilot.semantic.compiler import references
 from metricpilot.semantic.config import Column, Join, Kpi, KpiDimension, Table, TenantModel
+
+ViewKey = tuple[str, str, frozenset[str], int, bool]
+
+# Resolving every metric takes 100 ms and depends on nothing but the key. Shared between requests, so read-only.
+_KPIS: dict[ViewKey, Mapping[str, Kpi]] = {}
+_MAX_VIEWS = 256  # what-if models have fingerprints of their own and would pile up
 
 
 @dataclass(frozen=True)
@@ -46,8 +53,16 @@ class AccessView:
         return tuple(c for c in declared.columns if not self.can_read(c)) if declared else ()
 
     @cached_property
-    def kpis(self) -> dict[str, Kpi]:
+    def kpis(self) -> Mapping[str, Kpi]:
         """A KPI is visible when everything it reads is; its dimensions are filtered the same way."""
+        known = _KPIS.get(self.cache_key)
+        if known is None:
+            if len(_KPIS) >= _MAX_VIEWS:
+                _KPIS.clear()
+            known = _KPIS[self.cache_key] = MappingProxyType(self._visible_kpis())
+        return known
+
+    def _visible_kpis(self) -> dict[str, Kpi]:
         visible: dict[str, Kpi] = {}
         for kpi in self.tenant.kpis:
             if not self._readable(references(self.tenant, kpi)):
@@ -73,9 +88,10 @@ class AccessView:
         return True
 
     @cached_property
-    def cache_key(self) -> tuple[str, str, str, bool]:
-        """Two people with the same role see the same view, so an index built for one serves the other."""
-        return (self.tenant.tenant_id, self.tenant.fingerprint, self.principal.role, self.reveal)
+    def cache_key(self) -> ViewKey:
+        """Everything that decides what a view shows. Two people with the same rights share what is built from it."""
+        who = self.principal
+        return (self.tenant.tenant_id, self.tenant.fingerprint, who.tables, who.clearance, self.reveal)
 
 
 def role_views(tenants: Iterable[TenantModel]) -> Iterator[AccessView]:

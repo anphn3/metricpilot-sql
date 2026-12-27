@@ -58,6 +58,31 @@ def test_leaving_out_a_condition_is_noticed(
         assert any(item.code.endswith(f":{filter_id}") for item in verdict.advice)
 
 
+@pytest.mark.parametrize(
+    ("condition", "state"),
+    [
+        ("is_del = 0 AND acct_typ <> 'INTERNAL_QA'", "applied"),
+        ("acct_typ = 'INTERNAL_QA' AND is_del = 0", "different"),  # the opposite, with the same words
+        ("is_del = 0 AND acct_typ IN ('INTERNAL_QA')", "different"),
+        ("is_del = 0", "missing"),
+    ],
+)
+def test_the_opposite_of_a_condition_is_not_the_condition(
+    desk: Callable[..., Desk], condition: str, state: str
+) -> None:
+    verdict = desk("maya.chen").check(f"SELECT COUNT(*) FROM tbl_org_acct_mstr WHERE {condition}")
+    [use] = [item for item in verdict.table_filters if "INTERNAL_QA" in item.sql]
+    assert use.state == state
+    assert (state == "missing") is bool(verdict.advice)
+
+
+def test_a_table_that_only_lends_a_name_needs_no_filter(desk: Callable[..., Desk]) -> None:
+    sql = """SELECT d.dept_nm, COUNT(*) FROM his_enc_hdr AS e JOIN his_dept_ward AS d ON d.dept_id = e.dept_id
+             WHERE e.enc_sts <> 'CANCELLED' GROUP BY d.dept_nm"""
+    states = {(item.table, item.id): item.state for item in desk("linh.tran").check(sql).table_filters}
+    assert {state for (table, _), state in states.items() if table == "his_dept_ward"} == {"not_needed"}
+
+
 def test_conditions_are_recognised_whatever_the_query_calls_them(desk: Callable[..., Desk]) -> None:
     """Other aliases, a CTE, a derived table, a condition moved into the join: still the same metric."""
     verdict = desk("maya.chen").sandbox.check(

@@ -32,11 +32,13 @@ from metricpilot.sql.dialect import CANONICAL, Dialect, render
 from metricpilot.sql.kanon import HIDDEN_PREFIX, protect
 from metricpilot.sql.lint import lint
 from metricpilot.sql.policy import check_nodes, check_statement, parse_statement
-from metricpilot.sql.resolve import ResolvedQuery, output_names
+from metricpilot.sql.resolve import ResolvedQuery, output_names, projections
 from metricpilot.sql.verdict import (
+    FilterUse,
     GuardStop,
     KAnonymityPlan,
     MetricUse,
+    OutputColumn,
     Rewrite,
     Verdict,
     Violation,
@@ -58,6 +60,7 @@ class GovernedQuery:
     dialect: Dialect
     timeout_ms: int
     max_plan_rows: int
+    ordered: bool = False
 
     @classmethod
     def from_verdict(cls, verdict: Verdict, view: AccessView, dialect: Dialect) -> GovernedQuery:
@@ -70,6 +73,7 @@ class GovernedQuery:
             dialect,
             limits.statement_timeout_ms,
             limits.max_plan_rows,
+            verdict.ordered,
         )
 
 
@@ -121,16 +125,18 @@ class SqlSandbox:
         _stop_on(check_cost(resolved, self._view.tenant.guardrails))
         advice: list[Violation] = []
         uses: list[MetricUse] = []
+        table_filters: list[FilterUse] = []
         if advise:
             claimed = {*metrics, *output_names(tree)}
             kpis = [kpi for name, kpi in self._view.kpis.items() if name in claimed]
-            advice = lint(resolved, self._view.tables)
+            advice, table_filters = lint(resolved, self._view.tables)
             uses, missing = check_metrics(resolved, self._view.tenant, kpis)
             told = {item.code.partition(":")[2] for item in advice}  # the same rule may stand in both places
             advice += [item for item in missing if item.code.partition(":")[2] not in told]
         reads = resolved.reads()
         columns = sorted({f"{scan.table}.{name}" for scan in resolved.scans for name in reads[id(scan.node)]})
         tables = sorted({scan.table for scan in resolved.scans})
+        outputs = [_output(resolved, name) for name in output_names(tree)]
 
         plan = self._protect(resolved)
         if plan is not None:
@@ -150,7 +156,10 @@ class SqlSandbox:
             plan_sql=render(_without_distinct_counts(tree), self._dialect, self._schema),
             tables=tables,
             columns=columns,
+            outputs=outputs,
             metrics=uses,
+            table_filters=table_filters,
+            ordered=tree.args.get("order") is not None,
             row_limit=limit,
             limit_added=added,
             k_anonymity=plan,
@@ -475,6 +484,11 @@ def _restricted(column: str, table: str | None) -> Violation:
     place = f"{table}.{column}" if table else column
     message = f"{place} is restricted. It cannot be selected, filtered, counted or wrapped in a function."
     return security("restricted_column", message, column)
+
+
+def _output(resolved: ResolvedQuery, name: str) -> OutputColumn:
+    origins = {origin for item in projections(resolved.tree, name) for origin in resolved.origins(item)}
+    return OutputColumn(name=name, sources=sorted(f"{table}.{column}" for table, column in origins))
 
 
 def _describe(plan: KAnonymityPlan) -> Rewrite:
