@@ -25,21 +25,28 @@ def _default(value: Any) -> Any:
     raise TypeError(f"{type(value).__name__} is not JSON serializable")
 
 
-def _finite(value: Any) -> Any:
+def storable(text: str) -> str:
+    """Postgres refuses NUL and half of a surrogate pair. A record has to be stored exactly as it was sealed."""
+    return text.replace("\x00", "\u2400").encode("utf-8", "replace").decode("utf-8")
+
+
+def _clean(value: Any) -> Any:
     """NaN and infinity have no JSON form; a stored result must read back as the value it was hashed as."""
+    if isinstance(value, str):
+        return storable(value)
     if isinstance(value, float) and not math.isfinite(value):
         return str(value)
     if isinstance(value, dict):
-        return {str(key): _finite(item) for key, item in value.items()}
+        return {storable(str(key)): _clean(item) for key, item in value.items()}
     if isinstance(value, list | tuple):
-        return [_finite(item) for item in value]
+        return [_clean(item) for item in value]
     return value
 
 
 def canonical_json(value: Any) -> str:
     """Byte-identical for equal content: sorted keys, no spaces, UTC timestamps."""
     return json.dumps(
-        _finite(value), default=_default, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        _clean(value), default=_default, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )
 
 
@@ -49,7 +56,7 @@ def jsonable(value: Any) -> Any:
 
 
 def sha256_hex(value: Any) -> str:
-    text = value if isinstance(value, str) else canonical_json(value)
+    text = storable(value) if isinstance(value, str) else canonical_json(value)
     return hashlib.sha256(text.encode()).hexdigest()
 
 

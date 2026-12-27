@@ -44,6 +44,12 @@ class ConflictError(MetricPilotError):
     code = "conflict"
 
 
+class RecordUnreadableError(MetricPilotError):
+    """A stored record holds something its column cannot: it was not written by this service."""
+
+    code = "record_unreadable"
+
+
 class WarehouseError(MetricPilotError):
     """The warehouse refused or failed a statement. `repairable` errors go back to the model once or twice."""
 
