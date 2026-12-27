@@ -1,0 +1,2 @@
+Read `CLAUDE.md` and `docs/PHASE1_SPEC.md` completely.
+Execute Phase 1 in FULL AUTONOMOUS ENGINEERING MODE from start to finish without stopping for trivial clarifications. Follow every engineering & security invariant in `CLAUDE.md`, write all modules, messy legacy warehouses, two YAML tenants, `sqlglot` AST sandbox, self-healing loop, 80-case 3-way ablation eval harness, and full test suite. Run `make lint`, `make typecheck`, `make seed`, `make test`, and `make eval-compare`, fixing all errors yourself until 100% green.
