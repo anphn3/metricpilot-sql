@@ -96,7 +96,7 @@ def answer(prompt: str, model: str, profile: MockProfile) -> dict[str, object]:
             return _refusal(page.attempts[-1].problems[0])
         return _found("Runs the statement as it was given.", reading.verbatim)
     for question, sql in page.examples:
-        if stems(question) == stems(page.question):
+        if _core(question) == _core(page.question):
             return _found("The same question has a verified query; this reuses it.", sql, _metrics(reading))
     if page.semantic and (reason := _unanswerable(page, reading)):
         return _refusal(reason)
@@ -110,6 +110,20 @@ def answer(prompt: str, model: str, profile: MockProfile) -> dict[str, object]:
     else:
         sql = slips.make(slips.pick(model, page.question, len(page.attempts), profile.slips), sql)
     return _found(_approach(page, reading), sql, _metrics(reading))
+
+
+# Words that ask, and never change what is asked for.
+_PADDING = frozenset(
+    stems(
+        "how many much what which who is are was were do does did we our us have has had there the a an of for "
+        "in at to with show me give tell list please"
+    )
+)
+
+
+def _core(question: str) -> tuple[str, ...]:
+    """In order: the top regions by accounts are not the top accounts by region."""
+    return tuple(stem for stem in stems(question) if stem not in _PADDING)
 
 
 def _unanswerable(page: Page, reading: Reading) -> str:

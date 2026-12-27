@@ -264,7 +264,8 @@ class _Assembly:
     def _value(self, base: Table) -> tuple[str, str]:
         reading = self.reading
         if reading.textbook:
-            return self._textbook(base), _alias(reading.title)
+            percent = "_pct" if "100.0 *" in reading.textbook else ""
+            return self._textbook(base), _alias(reading.title) + percent
         if reading.measure is not None:
             return self._measure(base, reading.measure)
         assert reading.entity is not None
@@ -275,7 +276,7 @@ class _Assembly:
             if not tests:
                 raise CannotWrite("The question does not say which part it wants the share of.")
             case = f"SUM(CASE WHEN {' AND '.join(tests)} THEN 1 ELSE 0 END)"
-            return f"100.0 * {case} / NULLIF(COUNT(*), 0)", f"share_of_{name}"
+            return f"100.0 * {case} / NULLIF(COUNT(*), 0)", f"share_of_{name}_pct"
         if base is not reading.entity:
             return f"COUNT(DISTINCT {self._refer(reading.entity.columns[reading.entity.id])})", name
         return "COUNT(*)", name
@@ -287,7 +288,8 @@ class _Assembly:
         for when, use in base.rules:
             if column.name in when:
                 amount = f"{amount}{self._in_one_currency(base, use)}"
-        name = _alias(column.label)
+        in_dollars = "usd" in column.name.split("_") or "USD" in column.meaning or "usd_" in amount
+        name = _alias(column.label) + ("_usd" if in_dollars else "")
         if self.reading.function == "MEDIAN":
             return f"PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY {amount})", f"median_{name}"
         prefix = {"AVG": "average_", "MAX": "highest_", "MIN": "lowest_"}.get(self.reading.function, "")

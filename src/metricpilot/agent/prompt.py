@@ -36,6 +36,7 @@ The answer
 - Columns in this order: the period if there is one, then what it is broken down by, then the values. Leave out ids \
 and extra columns that nobody asked for.
 - Return codes the way they are stored. A percentage runs from 0 to 100.
+- End the name of a number column with its unit if it has one: _usd, _pct, _days, _minutes.
 - For a period column use DATE_TRUNC. Write date ranges half-open: col >= DATE '2026-03-01' AND col < DATE \
 '2026-04-01'.
 - Two periods that are compared are two rows, with the period as the first column.

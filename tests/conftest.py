@@ -2,16 +2,30 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator, Callable
 from functools import cache
+from pathlib import Path
+from typing import Any
 
 import pytest
 
-from metricpilot.core.auth import principal_for
+from metricpilot.agent.workflow import EVERYTHING, Arm, Copilot
+from metricpilot.core.auth import Principal, principal_for
+from metricpilot.governance.models import QueryRun
+from metricpilot.governance.seal import Sealer
+from metricpilot.governance.store import Store
+from metricpilot.governance.verify import verify_run
+from metricpilot.llm.base import LLMClient, LLMRequest, LLMResponse, LLMUsage
+from metricpilot.llm.catalog import ModelCatalog
+from metricpilot.llm.mock.client import MockLLM
 from metricpilot.semantic.access import AccessView
 from metricpilot.semantic.config import TenantRegistry
+from metricpilot.semantic.embeddings import HashingEmbedder
+from metricpilot.semantic.linker import SchemaLinker
+from metricpilot.semantic.rerank import KeywordReranker
 from metricpilot.settings import PROJECT_ROOT, Settings
-from metricpilot.sql.engine import DuckDBEngine, Execution
+from metricpilot.sql.engine import DuckDBEngine, Execution, WarehouseEngine
 from metricpilot.sql.resultset import ResultSet, apply_k_anonymity
 from metricpilot.sql.sandbox import GovernedQuery, SqlSandbox
 from metricpilot.sql.verdict import Verdict
@@ -86,3 +100,79 @@ def desk(engine: DuckDBEngine) -> Callable[..., Desk]:
         return Desk(engine, view_of(user_id, reveal=reveal))
 
     return open_desk
+
+
+# -- the agent -----------------------------------------------------------------------------------------------------------
+
+
+class ScriptedLLM:
+    """Gives the answers it was told to give, in order, and keeps what it was asked."""
+
+    provider = "scripted"
+
+    def __init__(self, *answers: str | dict[str, Any] | Exception) -> None:
+        self.answers = list(answers)
+        self.requests: list[LLMRequest] = []
+
+    async def complete(self, request: LLMRequest) -> LLMResponse:
+        self.requests.append(request)
+        answer = self.answers.pop(0)  # an IndexError means: the workflow asked more often than it may
+        if isinstance(answer, Exception):
+            raise answer
+        body = {"approach": "", "metrics": [], "sql": "", "cannot_answer": ""}
+        body |= {"sql": answer} if isinstance(answer, str) else answer
+        return LLMResponse(
+            text=json.dumps(body), provider=self.provider, model="scripted-1", tier=request.tier,
+            usage=LLMUsage(input_tokens=1000, output_tokens=100), latency_ms=5.0, cost_usd=0.001, stop_reason="end",
+            simulated=True,
+        )  # fmt: skip
+
+    async def close(self) -> None:
+        return None
+
+
+@cache
+def model_catalog() -> ModelCatalog:
+    return ModelCatalog.load(PROJECT_ROOT / "configs" / "models.yaml")
+
+
+@cache
+def hashing_linker() -> SchemaLinker:
+    return SchemaLinker(HashingEmbedder(), KeywordReranker())
+
+
+def principal(user_id: str) -> Principal:
+    return view_of(user_id).principal
+
+
+class Office:
+    """The whole pipeline on its own control-plane database."""
+
+    def __init__(self, engine: WarehouseEngine, store: Store) -> None:
+        self.engine, self.store = engine, store
+        self.registry = load_registry()
+
+    def copilot(self, llm: LLMClient | None = None, *, arm: Arm = EVERYTHING) -> Copilot:
+        model = llm or MockLLM(model_catalog())
+        return Copilot(self.registry, self.engine, hashing_linker(), model, self.store, arm=arm)
+
+    async def ask(
+        self, user_id: str, question: str, *answers: str | dict[str, Any] | Exception, **more: Any
+    ) -> QueryRun:
+        """With answers: the model is scripted. Without: the offline model answers. The seals are checked each time."""
+        self.llm = ScriptedLLM(*answers) if answers else None
+        run = await self.copilot(self.llm).ask(principal(user_id), question, **more)
+        report, _ = await verify_run(self.store, run.tenant_id, run.id)
+        assert report.status == "intact", report.findings
+        return run
+
+    async def trace(self, run: QueryRun) -> list[tuple[str, str]]:
+        return [(step.state, step.status) for step in await self.store.steps(run.id)]
+
+
+@pytest.fixture
+async def office(engine: DuckDBEngine, tmp_path: Path) -> AsyncIterator[Office]:
+    store = Store(f"sqlite+aiosqlite:///{tmp_path / 'control.db'}", Sealer(b"a key for tests"))
+    await store.create_schema()
+    yield Office(engine, store)
+    await store.close()

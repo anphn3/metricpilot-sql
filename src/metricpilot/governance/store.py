@@ -10,7 +10,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Literal
 
-from sqlalchemy import Connection, Select, event, select
+from sqlalchemy import Connection, Select, event, or_, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -30,7 +30,7 @@ _LIST_COLUMNS = (
     QueryRun.id, QueryRun.tenant_id, QueryRun.user_id, QueryRun.role, QueryRun.question, QueryRun.status,
     QueryRun.created_at, QueryRun.attempts, QueryRun.row_count, QueryRun.cost_usd, QueryRun.model_ms,
     QueryRun.latency_ms, QueryRun.stop, QueryRun.revealed, QueryRun.tables, QueryRun.columns,
-    QueryRun.verified_query_id, QueryRun.input_tokens, QueryRun.output_tokens,
+    QueryRun.verified_query_id, QueryRun.input_tokens, QueryRun.output_tokens, QueryRun.models, QueryRun.answer,
 )  # fmt: skip
 
 
@@ -254,6 +254,14 @@ class Store:
         async with self._reading() as session:
             return (await session.scalars(query.order_by(AuditEvent.seq.desc()).limit(limit))).all()
 
+    async def event(self, tenant_id: str, seq: int) -> AuditEvent | None:
+        async with self._reading() as session:
+            return await session.get(AuditEvent, (tenant_id, seq))
+
+    async def head(self, tenant_id: str) -> AuditHead | None:
+        async with self._reading() as session:
+            return await session.get(AuditHead, tenant_id)
+
     async def snapshot(self, tenant_id: str, run_id: str | None = None) -> Snapshot:
         """Everything a tenant has stored, or everything about one run, as of one moment.
 
@@ -266,11 +274,16 @@ class Store:
         if run_id is not None:
             runs = runs.where(QueryRun.id == run_id)
             steps = steps.where(RunStep.run_id == run_id)
-            verified = verified.where(VerifiedQuery.source_run_id == run_id)
         async with self._reads() as session:
             if not self._sqlite:  # a read transaction of SQLite in WAL mode is a snapshot already
                 await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
             unreadable: list[tuple[str, tuple[Any, ...]]] = []
+            found_runs = await _load(session, runs.order_by(QueryRun.id), unreadable)
+            if run_id is not None:  # approved from this run, or used by it
+                used = [run.verified_query_id for run in found_runs if run.verified_query_id]
+                verified = verified.where(
+                    or_(VerifiedQuery.source_run_id == run_id, VerifiedQuery.id.in_(used))
+                )
             found_verified = await _load(session, verified.order_by(VerifiedQuery.id), unreadable)
             if run_id is not None:
                 subjects = [run_id, *(item.id for item in found_verified)]
@@ -284,7 +297,7 @@ class Store:
                 )
                 seals_before = {row.seq: row.seal for row in await session.execute(previous)}
             return Snapshot(
-                runs=await _load(session, runs.order_by(QueryRun.id), unreadable),
+                runs=found_runs,
                 steps=await _load(session, steps.order_by(RunStep.run_id, RunStep.seq), unreadable),
                 verified=found_verified,
                 events=found_events,
@@ -344,7 +357,7 @@ class RunRecorder:
         offset_ms: float,
         latency_ms: float,
         detail: dict[str, Any],
-    ) -> None:
+    ) -> RunStep:
         self._seq += 1
         step = RunStep(
             run_id=self.run.id,
@@ -361,6 +374,7 @@ class RunRecorder:
         )
         await self._store.add_step(step, self._last_seal)
         self._last_seal = step.seal
+        return step
 
     async def finish(self, status: RunStatus, entry: Entry, **changes: Any) -> QueryRun:
         changes |= {

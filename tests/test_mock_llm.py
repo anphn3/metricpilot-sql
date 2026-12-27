@@ -220,8 +220,19 @@ def test_mistakes_come_at_the_documented_rate_and_always_for_the_same_questions(
 def test_a_verified_query_for_the_same_question_is_reused(linker: SchemaLinker) -> None:
     sql = "SELECT COUNT(*) AS accounts FROM tbl_org_acct_mstr WHERE is_del = 0"
     more = {"examples": [("How many accounts do we have?", sql)]}
-    assert ask(linker, "maya.chen", "how many accounts do we have", **more)["sql"] == sql
+    for same in (
+        "how many accounts do we have",
+        "How many accounts are there?",
+        "Show me our accounts, please",
+    ):
+        assert ask(linker, "maya.chen", same, **more)["sql"] == sql
     assert ask(linker, "maya.chen", "How many accounts do we have by region?", **more)["sql"] != sql
+
+
+def test_an_example_does_not_make_its_words_known(linker: SchemaLinker) -> None:
+    """Otherwise the model would drop the word it cannot use and count every account."""
+    more = {"examples": [("How many reseller accounts in Hanoi?", "SELECT 1")]}
+    assert ask(linker, "maya.chen", "How many accounts in Hanoi?", **more)["cannot_answer"]
 
 
 # -- the client ----------------------------------------------------------------------------------------------------------

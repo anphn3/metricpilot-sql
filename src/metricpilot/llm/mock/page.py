@@ -119,7 +119,9 @@ class Page:
     question: str
     today: date
     semantic: bool
-    said: frozenset[str]  # every word on the page
+    said: frozenset[
+        str
+    ]  # every word on the page, apart from the examples: it can repeat those, not vary them
     tables: dict[str, Table]
     metrics: tuple[Metric, ...] = ()
     joins: tuple[Join, ...] = ()
@@ -137,7 +139,7 @@ class Page:
             question=blocks["question"].strip(),
             today=date.fromisoformat(schema["today"]),
             semantic=semantic,
-            said=frozenset(stems(blocks["schema"])),
+            said=frozenset(stems(blocks["schema"].partition("\nexamples:")[0])),
             tables=tables,
             metrics=tuple(_metric(item) for item in schema.get("metrics", ())),
             joins=tuple(_joins(schema.get("joins", ())) if semantic else _guessed_joins(tables)),
