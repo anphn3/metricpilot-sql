@@ -1,0 +1,74 @@
+# The whole system on PostgreSQL 16: `docker compose up --build`, then http://localhost:3000.
+# Nothing here is needed for the tests or for local development, which use DuckDB and SQLite files.
+name: metricpilot
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: metricpilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-metricpilot-dev}
+      POSTGRES_DB: metricpilot
+      WAREHOUSE_READER_PASSWORD: ${WAREHOUSE_READER_PASSWORD:-reader-dev}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U metricpilot -d metricpilot"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Loads both legacy warehouses with the owner role, grants SELECT to the reader, and exits.
+  seed:
+    build: {context: ., dockerfile: docker/api.Dockerfile}
+    image: metricpilot-api
+    command: ["python", "-m", "scripts.seed_warehouses", "--engine", "postgres"]
+    environment:
+      WAREHOUSE_ADMIN_DSN: postgresql://metricpilot:${POSTGRES_PASSWORD:-metricpilot-dev}@postgres:5432/metricpilot
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  api:
+    image: metricpilot-api
+    build: {context: ., dockerfile: docker/api.Dockerfile}
+    environment:
+      METRICPILOT_ENV: ${METRICPILOT_ENV:-dev}
+      DATABASE_URL: postgresql+asyncpg://metricpilot:${POSTGRES_PASSWORD:-metricpilot-dev}@postgres:5432/metricpilot
+      WAREHOUSE_ENGINE: postgres
+      WAREHOUSE_POSTGRES_DSN: postgresql://metricpilot_ro:${WAREHOUSE_READER_PASSWORD:-reader-dev}@postgres:5432/metricpilot
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      LLM_MAX_BUDGET_USD: ${LLM_MAX_BUDGET_USD:-}
+      LLM_MAX_TOTAL_USD: ${LLM_MAX_TOTAL_USD:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      AUDIT_SEAL_KEY: ${AUDIT_SEAL_KEY:-}
+      ENABLE_DEV_AUTH: ${ENABLE_DEV_AUTH:-true}
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres: {condition: service_healthy}
+      seed: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  web:
+    build:
+      context: web
+      dockerfile: ../docker/web.Dockerfile
+      args:
+        API_ORIGIN: http://api:8000
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api: {condition: service_healthy}
+
+volumes:
+  postgres-data:
