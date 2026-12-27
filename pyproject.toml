@@ -1,0 +1,91 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "metricpilot"
+version = "0.1.0"
+description = "Governed Text-to-SQL copilot: semantic layer, sqlglot AST firewall, k-anonymity guard, self-healing SQL, execution-equivalence evals"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "pydantic>=2.7",
+  "pydantic-settings>=2.3",
+  "sqlalchemy[asyncio]>=2.0.30",
+  "aiosqlite>=0.20",
+  "asyncpg>=0.29",
+  "duckdb>=1.2",
+  # The guard is written against sqlglot's AST. A major release may rename node types, and the allowlist fails closed
+  # on a type it does not know, so a new major version is a reviewed change.
+  "sqlglot>=30,<31",
+  "httpx>=0.27",
+  "pyyaml>=6.0",
+  "pyjwt>=2.8",
+]
+
+[project.optional-dependencies]
+openai = ["openai>=2.0"]
+anthropic = ["anthropic>=1.0"]
+gemini = ["google-genai>=1.0"]
+# Local neural schema linking on CPU via ONNX Runtime (no PyTorch): bge-small-en-v1.5 + MiniLM cross-encoder.
+neural = ["fastembed>=0.7"]
+dev = [
+  "pytest>=8.2",
+  "pytest-asyncio>=0.23",
+  "pytest-xdist>=3.6",
+  "ruff>=0.5",
+  "mypy>=1.10",
+  "types-PyYAML",
+  # SDK contract tests drive the real client classes over a stub transport: no key, no network, no cost.
+  "openai>=2.0",
+  "anthropic>=1.0",
+  "google-genai>=1.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = [".", "src"]
+# The default run is offline and needs nothing but Python. Two groups are opt-in, and CI runs both:
+# `pytest -m neural` downloads and runs real ONNX models, `pytest -m postgres` needs the compose file's database.
+addopts = "-ra --strict-markers -m 'not neural and not postgres'"
+markers = [
+  "postgres: compares both engines on a live PostgreSQL 16 (docker compose up -d postgres); opt in with -m postgres",
+  "neural: runs the real fastembed ONNX models (~150 MB download on first use); opt in with -m neural",
+  "tampers: changes stored records behind the application's back",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["web", "data", ".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "ASYNC", "C4", "PIE", "PT"]
+ignore = [
+  "E501",    # line length is enforced by the formatter
+  "RUF001",  # ambiguous unicode characters are deliberate in red-team fixtures
+  "RUF002",
+  "RUF003",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["metricpilot", "evals", "scripts"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src"
+packages = ["metricpilot"]
+warn_unreachable = true
+
+[[tool.mypy.overrides]]
+module = ["duckdb.*", "asyncpg.*", "fastembed.*"]
+ignore_missing_imports = true
