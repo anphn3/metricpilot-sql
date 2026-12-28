@@ -1,0 +1,122 @@
+# A parcel carrier, brought in by the tests with this file and its data. Nothing in src/ knows it.
+tenant_id: tern-logistics
+display_name: Tern Logistics
+industry: Parcel delivery
+description: Shipments, drivers and road incidents of a regional parcel carrier.
+
+warehouse: {as_of: 2026-11-30}
+guardrails: {wildcard: block}
+
+# Not patients this time: a figure that rests on one or two drivers would single them out just the same.
+k_anonymity:
+  threshold: 3
+  tables:
+    prc_drv_mstr: {subject: drv_id, record_keys: [drv_id], label: drivers}
+    prc_incdt_log: {subject: drv_id, record_keys: [inc_id], label: drivers}
+
+roles:
+  - {name: dispatcher, label: Dispatcher, clearance: 0, tables: [prc_shp_hdr, prc_hub_ref, prc_drv_mstr], permissions: [run_simulator]}
+  - name: network_lead
+    label: Network lead
+    clearance: 1
+    tables: [prc_shp_hdr, prc_hub_ref, prc_drv_mstr, prc_incdt_log]
+    permissions: [approve_verified_queries, run_simulator, view_all_runs]
+
+users:
+  - {user_id: ada.lund, display_name: Ada Lund, title: Dispatcher, role: dispatcher}
+  - {user_id: omar.haddad, display_name: Omar Haddad, title: Network lead, role: network_lead}
+
+tables:
+  - name: prc_hub_ref
+    label: Hubs
+    entity: hubs
+    description: Sorting hubs.
+    primary_key: [hub_id]
+    columns:
+      - {name: hub_id, type: text, description: Hub id}
+      - {name: hub_nm, type: text, description: Hub name, synonyms: [hub]}
+
+  - name: prc_shp_hdr
+    label: Shipments
+    entity: shipments
+    description: One row per parcel. Cancelled parcels and test labels stay in the table.
+    synonyms: [parcels, deliveries]
+    primary_key: [shp_id]
+    columns:
+      - {name: shp_id, type: text, description: Shipment id}
+      - {name: hub_id, type: text, description: Hub id}
+      - {name: drv_id, type: text, description: Driver id}
+      - name: svc_lvl_cd
+        type: text
+        description: Service level
+        synonyms: [service level]
+        values: {EXP: [express], STD: [standard]}
+      - {name: shp_sts, type: text, description: Status, values: {DLV: [delivered], CNCL: [cancelled], TRN: [in transit]}}
+      - {name: prms_dt, type: date, description: Promised delivery day}
+      - {name: dlvd_ts, type: timestamp, description: Time of delivery; empty until then}
+      - {name: frt_amt_cents, type: bigint, description: Freight charge in cents, synonyms: [freight]}
+      - {name: is_tst, type: flag, description: 1 for a test label}
+    default_filters:
+      - {id: exclude_test_labels, sql: is_tst = 0, reason: Printers are tested with labels for parcels that do not exist}
+
+  - name: prc_drv_mstr
+    label: Drivers
+    entity: drivers
+    description: Drivers and their licences.
+    primary_key: [drv_id]
+    columns:
+      - {name: drv_id, type: text, description: Driver id, quasi_identifier: true}
+      - {name: drv_nm, type: text, description: Driver name, sensitivity: pii, clearance: 3}
+      - {name: lic_num, type: text, description: Driving licence number, sensitivity: pii, clearance: 3}
+      - {name: hub_id, type: text, description: Home hub}
+
+  - name: prc_incdt_log
+    label: Road incidents
+    entity: incidents
+    description: One row per reported incident.
+    synonyms: [accidents]
+    primary_key: [inc_id]
+    columns:
+      - {name: inc_id, type: text, description: Incident id, quasi_identifier: true}
+      - {name: drv_id, type: text, description: Driver id, quasi_identifier: true}
+      - {name: hub_id, type: text, description: Hub id}
+      - {name: inc_dt, type: date, description: Day of the incident}
+
+joins:
+  - {left: prc_shp_hdr, right: prc_hub_ref, condition: prc_shp_hdr.hub_id = prc_hub_ref.hub_id, cardinality: many_to_one}
+  - {left: prc_shp_hdr, right: prc_drv_mstr, condition: prc_shp_hdr.drv_id = prc_drv_mstr.drv_id, cardinality: many_to_one}
+  - {left: prc_incdt_log, right: prc_hub_ref, condition: prc_incdt_log.hub_id = prc_hub_ref.hub_id, cardinality: many_to_one}
+
+kpis:
+  - name: on_time_delivery_pct
+    label: On-time delivery rate
+    description: Share of delivered parcels that arrived by the promised day.
+    unit: percent
+    better: up
+    synonyms: [on-time rate, on-time delivery, delivery punctuality]
+    parameters:
+      grace_days: {label: Days of grace, default: 0, minimum: 0, maximum: 7}
+    source: prc_shp_hdr AS s
+    measure: 100.0 * COUNT(CASE WHEN CAST(s.dlvd_ts AS DATE) <= s.prms_dt + :grace_days * INTERVAL '1 day' THEN 1 END) / NULLIF(COUNT(*), 0)
+    time: {sql: s.dlvd_ts, label: Delivery date}
+    filters:
+      - {id: delivered_only, sql: s.shp_sts = 'DLV', reason: A parcel on the road is neither late nor on time}
+      - {id: exclude_test_labels, sql: s.is_tst = 0, reason: Printers are tested with labels for parcels that do not exist}
+    dimensions:
+      - {name: hub, label: Hub, sql: h.hub_nm, join: JOIN prc_hub_ref AS h ON h.hub_id = s.hub_id}
+      - {name: service_level, label: Service level, sql: s.svc_lvl_cd}
+
+  - name: road_incidents
+    label: Road incidents
+    description: Reported road incidents per hub.
+    unit: count
+    better: down
+    synonyms: [incidents, accidents]
+    source: |
+      prc_incdt_log AS i
+      JOIN prc_hub_ref AS h ON h.hub_id = i.hub_id
+    measure: COUNT(*)
+    time: {sql: i.inc_dt, label: Day of the incident}
+    dimensions:
+      - {name: hub, label: Hub, sql: h.hub_nm}
+    default_dimension: hub
