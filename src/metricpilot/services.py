@@ -27,6 +27,8 @@ from metricpilot.sql.engine import WarehouseEngine, build_engine
 
 logger = logging.getLogger(__name__)
 
+_SWEEP_EVERY_S = 300.0
+
 
 @dataclass(frozen=True)
 class Services:
@@ -57,10 +59,11 @@ async def open_services(settings: Settings) -> AsyncIterator[Services]:
     llm = build_llm(settings, models)
     engine = build_engine(settings)
     store = Store(settings.database_url, Sealer(settings.seal_key()))
+    sweeper: asyncio.Task[None] | None = None
     try:
         await store.create_schema()
-        if abandoned := await store.close_abandoned_runs():
-            logger.warning("closed %d runs that an earlier process left unfinished", abandoned)
+        await _close_abandoned_runs(store)
+        sweeper = asyncio.create_task(_keep_closing(store))
         yield Services(
             settings=settings,
             registry=registry,
@@ -75,6 +78,24 @@ async def open_services(settings: Settings) -> AsyncIterator[Services]:
             approvals=VerifiedQueries(store, engine),
         )
     finally:
+        if sweeper is not None:
+            sweeper.cancel()
+            await asyncio.gather(sweeper, return_exceptions=True)
         await store.close()
         await engine.close()
         await llm.close()
+
+
+async def _close_abandoned_runs(store: Store) -> None:
+    if closed := await store.close_abandoned_runs():
+        logger.warning("closed %d runs that an earlier process left unfinished", closed)
+
+
+async def _keep_closing(store: Store) -> None:
+    """A service that is back within seconds finds the runs of the crash still too young to be called abandoned."""
+    while True:
+        await asyncio.sleep(_SWEEP_EVERY_S)
+        try:
+            await _close_abandoned_runs(store)
+        except Exception:
+            logger.exception("could not look for unfinished runs")

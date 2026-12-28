@@ -16,7 +16,8 @@ from metricpilot.sql.engine import DuckDBEngine, PostgresEngine
 from metricpilot.sql.resultset import Cell, ResultSet
 from metricpilot.sql.sandbox import GovernedQuery
 from scripts.seed_warehouses import seed_fingerprint, seed_postgres
-from tests.conftest import POSTGRES_ADMIN, POSTGRES_READER, WAREHOUSE, Desk, load_registry, view_of
+from tests.conftest import WAREHOUSE, Desk, load_registry, view_of
+from tests.ledger import POSTGRES_ADMIN, POSTGRES_READER
 
 pytestmark = pytest.mark.postgres
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,6 +15,7 @@ from metricpilot.governance.verify import verify_tenant
 from metricpilot.semantic.config import TenantModel, TenantRegistry
 from metricpilot.sql.resultset import ResultSet
 from tests.conftest import HOSPITAL, SAAS, Office, load_registry, principal, view_of
+from tests.ledger import SqliteLedger
 
 # A question the offline model gets wrong or refuses: the warehouse has no word for it that the model could find.
 HARD = "How many patients have hypertension?"
@@ -222,6 +224,51 @@ async def test_a_retired_query_is_not_used(office: Office) -> None:
 
 
 # -- whose runs one gets to see ------------------------------------------------------------------------------------------
+
+
+# -- approvals that somebody edited in the database ----------------------------------------------------------------------
+
+COPY = ", ".join(column.name for column in VerifiedQuery.__table__.columns)
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        "UPDATE verified_queries SET sql = 'SELECT 0 AS accounts'",
+        "UPDATE verified_queries SET question = 'How many accounts are there?'",
+        "UPDATE verified_queries SET approved_by = 'ingrid.holm'",
+        "UPDATE verified_queries SET metrics = '{broken'",
+    ],
+)
+async def test_an_edited_approval_is_not_an_approval(office: Office, tmp_path: Path, edit: str) -> None:
+    """Whoever can write to the database must not be able to put words into an approver's mouth."""
+    await approve(office, "maya.chen", "tomas.ruiz", "Accounts by industry", INDUSTRY)
+    await SqliteLedger(tmp_path / "control.db").sql(edit)
+    for question in ("Accounts by industry", "How many accounts are there?"):
+        run = await office.ask("maya.chen", question, INDUSTRY)  # a model writes the query again
+        assert (run.status, run.verified_query_id) == ("COMPLETED", None)
+        [linked] = [step for step in await office.store.steps(run.id) if step.state == "SCHEMA_LINK"]
+        assert linked.detail["altered_verified_queries"] == 1
+
+
+async def test_a_retired_approval_cannot_be_brought_back_to_life(office: Office, tmp_path: Path) -> None:
+    """The row put back is genuine, seal and all. The trail knows that it was retired since."""
+    ledger = SqliteLedger(tmp_path / "control.db")
+    item = await approve(office, "maya.chen", "tomas.ruiz", "Accounts by industry", INDUSTRY)
+    [row] = await ledger.sql(f"SELECT {COPY} FROM verified_queries")
+    await memory(office).retire(principal("tomas.ruiz"), item.id)
+    await ledger.sql("DELETE FROM verified_queries")
+    await ledger.sql(f"INSERT INTO verified_queries ({COPY}) VALUES ({', '.join('?' for _ in row)})", *row)
+    assert [found.id for found in await office.store.verified(SAAS)] == [item.id]
+    run = await office.ask("maya.chen", "Accounts by industry", INDUSTRY)
+    assert run.verified_query_id is None
+
+
+async def test_an_edited_run_cannot_be_approved(office: Office, tmp_path: Path) -> None:
+    run = await office.ask("maya.chen", "Accounts by industry", INDUSTRY)
+    await SqliteLedger(tmp_path / "control.db").sql("UPDATE query_runs SET generated_sql = 'SELECT 0 AS n'")
+    with pytest.raises(ConflictError, match="changed after it was written"):
+        await memory(office).approve(view_of("tomas.ruiz"), run.id)
 
 
 def run_by(user: str, tables: dict[str, list[str]], *, revealed: bool = False) -> QueryRun:

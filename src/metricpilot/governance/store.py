@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import load_only
+from sqlalchemy.sql.base import ExecutableOption
 
 from metricpilot.core.auth import Principal
 from metricpilot.core.clock import utcnow
@@ -28,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 RunStatus = Literal["RUNNING", "COMPLETED", "BLOCKED", "FAILED"]
 StepStatus = Literal["ok", "retry", "blocked", "failed"]
+Unreadable = tuple[str, tuple[Any, ...]]  # the table and the key of a row
 _ABANDONED_AFTER = timedelta(minutes=10)
 _LIST_COLUMNS = (
     QueryRun.id, QueryRun.tenant_id, QueryRun.user_id, QueryRun.role, QueryRun.question, QueryRun.status,
@@ -35,6 +38,11 @@ _LIST_COLUMNS = (
     QueryRun.latency_ms, QueryRun.stop, QueryRun.revealed, QueryRun.tables, QueryRun.columns,
     QueryRun.verified_query_id, QueryRun.input_tokens, QueryRun.output_tokens, QueryRun.models, QueryRun.answer,
 )  # fmt: skip
+
+
+def plain(question: str) -> str:
+    """Two questions are the same when their words are."""
+    return " ".join(re.findall(r"\w+", question.lower()))
 
 
 @dataclass(frozen=True)
@@ -134,18 +142,19 @@ class Store:
 
     async def runs(
         self, tenant_id: str, *, user_id: str | None = None, status: str | None = None, limit: int = 50
-    ) -> Sequence[QueryRun]:
-        """Newest first, without results: a list does not need them."""
-        query = select(QueryRun).where(QueryRun.tenant_id == tenant_id).options(load_only(*_LIST_COLUMNS))
+    ) -> tuple[list[QueryRun], int]:
+        """Newest first, without results: a list does not need them. The number counts rows that no longer load: they
+        cannot be listed, and must not keep the others from being listed either."""
+        query = select(QueryRun).where(QueryRun.tenant_id == tenant_id)
         if user_id is not None:
             query = query.where(QueryRun.user_id == user_id)
         if status is not None:
             query = query.where(QueryRun.status == status)
-        async with self._reading() as session:
-            found = await session.scalars(
-                query.order_by(QueryRun.created_at.desc(), QueryRun.id).limit(limit)
-            )
-            return found.all()
+        query = query.order_by(QueryRun.created_at.desc(), QueryRun.id).limit(limit)
+        unreadable: list[Unreadable] = []
+        async with self._reads() as session:
+            found = await _load(session, query, unreadable, load_only(*_LIST_COLUMNS))
+        return found, len(unreadable)
 
     async def steps(self, run_id: str) -> Sequence[RunStep]:
         async with self._reading() as session:
@@ -173,13 +182,21 @@ class Store:
             entry = Entry(
                 tenant_id, "service", "service", "run.failed", "run", run_id, {"code": "interrupted"}
             )
-            changes = {"status": "FAILED", "finished_at": utcnow(), "stop": stop}
             try:
+                # Only the process that died knew how many steps it had written. From here on, those that are there count.
+                last = await self._last_step(run_id)
+                changes = {"status": "FAILED", "finished_at": utcnow(), "stop": stop, **last}
                 await self.finish_run(run_id, changes, entry)
                 closed += 1
             except (ValueError, TypeError):  # a damaged row is for the audit check, not a reason not to start
                 logger.exception("run %s cannot be read and stays open", run_id)
         return closed
+
+    async def _last_step(self, run_id: str) -> dict[str, Any]:
+        query = select(RunStep.seq, RunStep.seal).where(RunStep.run_id == run_id)
+        async with self._reading() as session:
+            found = (await session.execute(query.order_by(RunStep.seq.desc()).limit(1))).first()
+        return {"step_count": found.seq, "steps_head": found.seal} if found else {}
 
     # -- verified queries ----------------------------------------------------------------------------------------------
 
@@ -188,6 +205,14 @@ class Store:
         item.seal = self.sealer.of(item)
         entry.detail["seal"] = item.seal
         async with self._writing() as session:
+            await self._lock_head(session, item.tenant_id)  # of two approvals at once, the second one waits
+            active = select(VerifiedQuery.question).where(
+                VerifiedQuery.tenant_id == item.tenant_id, VerifiedQuery.status == "active"
+            )
+            if plain(item.question) in {plain(question) for question in await session.scalars(active)}:
+                raise ConflictError(
+                    "There is a verified query for this question already. Retire that one first."
+                )
             session.add(item)
             await self._append(session, entry)
         return item
@@ -280,23 +305,45 @@ class Store:
         async with self._reading() as session:
             return await session.get(AuditHead, tenant_id)
 
-    async def snapshot(self, tenant_id: str, run_id: str | None = None) -> Snapshot:
-        """Everything a tenant has stored, or everything about one run, as of one moment.
+    @asynccontextmanager
+    async def _one_moment(self) -> AsyncIterator[AsyncSession]:
+        """Read piece by piece, a run that finishes in between would contradict its own trail."""
+        async with self._reads() as session:
+            if not self._sqlite:  # a read transaction of SQLite in WAL mode is a snapshot already
+                await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+            yield session
 
-        Read piece by piece, a run that finishes in between would contradict its own trail.
-        """
+    async def approvals(self, tenant_id: str, *, retired: bool = False) -> Snapshot:
+        """The verified queries, newest first, and what the trail says about them."""
+        query = select(VerifiedQuery).where(VerifiedQuery.tenant_id == tenant_id)
+        if not retired:
+            query = query.where(VerifiedQuery.status == "active")
+        query = query.order_by(VerifiedQuery.approved_at.desc(), VerifiedQuery.id)
+        unreadable: list[Unreadable] = []
+        async with self._one_moment() as session:
+            items = await _load(session, query, unreadable)
+            events, before = await _entries_about(session, tenant_id, [item.id for item in items], unreadable)
+        return Snapshot(
+            runs=[],
+            steps=[],
+            verified=items,
+            events=events,
+            seals_before=before,
+            head=None,
+            unreadable=unreadable,
+        )
+
+    async def snapshot(self, tenant_id: str, run_id: str | None = None) -> Snapshot:
+        """Everything a tenant has stored, or everything about one run, as of one moment."""
         run_id = None if run_id is None else storable(run_id)
         runs = select(QueryRun).where(QueryRun.tenant_id == tenant_id)
         steps = select(RunStep).where(RunStep.tenant_id == tenant_id)
         verified = select(VerifiedQuery).where(VerifiedQuery.tenant_id == tenant_id)
-        events = select(AuditEvent).where(AuditEvent.tenant_id == tenant_id)
         if run_id is not None:
             runs = runs.where(QueryRun.id == run_id)
             steps = steps.where(RunStep.run_id == run_id)
-        async with self._reads() as session:
-            if not self._sqlite:  # a read transaction of SQLite in WAL mode is a snapshot already
-                await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-            unreadable: list[tuple[str, tuple[Any, ...]]] = []
+        unreadable: list[Unreadable] = []
+        async with self._one_moment() as session:
             found_runs = await _load(session, runs.order_by(QueryRun.id), unreadable)
             if run_id is not None:  # approved from this run, or used by it
                 used = [run.verified_query_id for run in found_runs if run.verified_query_id]
@@ -304,17 +351,13 @@ class Store:
                     or_(VerifiedQuery.source_run_id == run_id, VerifiedQuery.id.in_(used))
                 )
             found_verified = await _load(session, verified.order_by(VerifiedQuery.id), unreadable)
-            if run_id is not None:
-                subjects = [run_id, *(item.id for item in found_verified)]
-                events = events.where(AuditEvent.subject_id.in_(subjects))
-            found_events = await _load(session, events.order_by(AuditEvent.seq), unreadable)
             seals_before: dict[int, str] = {}
-            if run_id is not None:
-                previous = select(AuditEvent.seq, AuditEvent.seal).where(
-                    AuditEvent.tenant_id == tenant_id,
-                    AuditEvent.seq.in_([item.seq - 1 for item in found_events]),
-                )
-                seals_before = {row.seq: row.seal for row in await session.execute(previous)}
+            if run_id is None:
+                events = select(AuditEvent).where(AuditEvent.tenant_id == tenant_id)
+                found_events = await _load(session, events.order_by(AuditEvent.seq), unreadable)
+            else:
+                subjects = [run_id, *(item.id for item in found_verified)]
+                found_events, seals_before = await _entries_about(session, tenant_id, subjects, unreadable)
             return Snapshot(
                 runs=found_runs,
                 steps=await _load(session, steps.order_by(RunStep.run_id, RunStep.seq), unreadable),
@@ -326,12 +369,25 @@ class Store:
             )
 
 
+async def _entries_about(
+    session: AsyncSession, tenant_id: str, subjects: Sequence[str], unreadable: list[Unreadable]
+) -> tuple[list[AuditEvent], dict[int, str]]:
+    """An excerpt of the trail, and for each entry the seal of the one before it, which its own seal covers."""
+    mine = select(AuditEvent).where(AuditEvent.tenant_id == tenant_id)
+    query = mine.where(AuditEvent.subject_id.in_(subjects)).order_by(AuditEvent.seq)
+    found = await _load(session, query, unreadable)
+    previous = select(AuditEvent.seq, AuditEvent.seal).where(
+        AuditEvent.tenant_id == tenant_id, AuditEvent.seq.in_([item.seq - 1 for item in found])
+    )
+    return found, {row.seq: row.seal for row in await session.execute(previous)}
+
+
 async def _load[T: Base](
-    session: AsyncSession, query: Select[T], unreadable: list[tuple[str, tuple[Any, ...]]]
+    session: AsyncSession, query: Select[T], unreadable: list[Unreadable], *options: ExecutableOption
 ) -> list[T]:
     """All rows at once, or one by one when a row holds something its columns cannot."""
     try:
-        return list((await session.scalars(query)).all())
+        return list((await session.scalars(query.options(*options))).all())
     except (ValueError, TypeError):
         model: type[T] = query.column_descriptions[0]["entity"]
         keys = await session.execute(query.with_only_columns(*model.__mapper__.primary_key))
@@ -354,7 +410,7 @@ class Snapshot:
     events: Sequence[AuditEvent]
     seals_before: dict[int, str]  # for an excerpt of the trail: the seal each entry follows
     head: AuditHead | None
-    unreadable: Sequence[tuple[str, tuple[Any, ...]]] = ()  # table and key of rows that no longer load
+    unreadable: Sequence[Unreadable] = ()  # rows that no longer load
 
 
 class RunRecorder:
@@ -377,10 +433,9 @@ class RunRecorder:
         latency_ms: float,
         detail: dict[str, Any],
     ) -> RunStep:
-        self._seq += 1
         step = RunStep(
             run_id=self.run.id,
-            seq=self._seq,
+            seq=self._seq + 1,
             tenant_id=self.run.tenant_id,
             state=state,
             attempt=attempt,
@@ -392,7 +447,8 @@ class RunRecorder:
             detail=detail,
         )
         await self._store.add_step(step, self._last_seal)
-        self._last_seal = step.seal
+        # Only now: a step that could not be stored is not one that is missing.
+        self._seq, self._last_seal = step.seq, step.seal
         return step
 
     async def finish(self, status: RunStatus, entry: Entry, **changes: Any) -> QueryRun:

@@ -3,54 +3,15 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
-import httpx
 import pytest
 
-from metricpilot.api.app import create_app
 from metricpilot.core.auth import TokenService
-from metricpilot.settings import Settings
-from tests.conftest import HOSPITAL, SAAS, load_registry, principal
+from tests.conftest import HOSPITAL, SAAS, Client, principal, serving, settings_for
 
 BY_WARD = "What is the 30-day readmission rate by department?"
-
-
-def settings_for(tmp_path: Path, **more: Any) -> Settings:
-    url = f"sqlite+aiosqlite:///{(tmp_path / 'api.db').as_posix()}"
-    return Settings(
-        _env_file=None, metricpilot_env="test", database_url=url, embedding_store_path=None, **more
-    )
-
-
-class Client:
-    def __init__(self, http: httpx.AsyncClient, app: Any) -> None:
-        self.http, self.app = http, app
-
-    async def call(self, user: str, method: str, path: str, **more: Any) -> httpx.Response:
-        tenant = next(tenant.tenant_id for tenant in load_registry() if tenant.user(user))
-        signed_in = await self.http.post("/api/v1/dev/token", json={"tenant_id": tenant, "user_id": user})
-        headers = {"Authorization": f"Bearer {signed_in.json()['token']}"}
-        return await self.http.request(method, f"/api/v1{path}", headers=headers, **more)
-
-    async def ask(self, user: str, question: str, **more: Any) -> dict[str, Any]:
-        response = await self.call(user, "POST", "/query", json={"question": question, **more})
-        assert response.status_code == 200, response.text
-        run: dict[str, Any] = response.json()
-        return run
-
-
-@pytest.fixture
-async def api(tmp_path: Path) -> AsyncIterator[Client]:
-    app = create_app(settings_for(tmp_path))
-    transport = httpx.ASGITransport(app)
-    async with (
-        app.router.lifespan_context(app),
-        httpx.AsyncClient(transport=transport, base_url="http://api") as http,
-    ):
-        yield Client(http, app)
 
 
 async def test_nobody_gets_in_without_a_valid_token(api: Client) -> None:
@@ -62,15 +23,11 @@ async def test_nobody_gets_in_without_a_valid_token(api: Client) -> None:
 
 
 async def test_personas_exist_only_in_development(tmp_path: Path) -> None:
-    app = create_app(settings_for(tmp_path, enable_dev_auth=False))
-    async with (
-        app.router.lifespan_context(app),
-        httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://api") as http,
-    ):
-        assert (await http.get("/healthz")).json()["status"] == "ok"
-        assert (await http.get("/api/v1/dev/catalog")).status_code == 404
+    async with serving(settings_for(tmp_path, enable_dev_auth=False)) as api:
+        assert (await api.http.get("/healthz")).json()["status"] == "ok"
+        assert (await api.http.get("/api/v1/dev/catalog")).status_code == 404
         body = {"tenant_id": SAAS, "user_id": "maya.chen"}
-        assert (await http.post("/api/v1/dev/token", json=body)).status_code == 404
+        assert (await api.http.post("/api/v1/dev/token", json=body)).status_code == 404
 
 
 async def test_every_preset_ends_the_way_it_says(api: Client) -> None:

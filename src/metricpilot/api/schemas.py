@@ -101,6 +101,7 @@ class DevCatalogOut(BaseModel):
 
 class RunsOut(BaseModel):
     runs: list[dict[str, Any]]
+    unreadable: int  # records that no longer load; the audit check names them
 
 
 class TraceOut(BaseModel):
@@ -125,7 +126,8 @@ class VerifiedOut(BaseModel):
     tables: list[str]
     status: str
     retired_by: str | None
-    changed_since: list[str]  # definitions that are different now; empty means it may still be used
+    changed_since: list[str]  # definitions that are different now
+    altered: bool  # edited in the database since; like one that changed, it is not used
 
 
 class VerifiedListOut(BaseModel):

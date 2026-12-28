@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from functools import cache
 from pathlib import Path
 from typing import Any
 
-import asyncpg
+import httpx
 import pytest
+from fastapi import FastAPI
 
 from metricpilot.agent.workflow import EVERYTHING, Arm, Copilot
+from metricpilot.api.app import create_app
 from metricpilot.core.auth import Principal, principal_for
 from metricpilot.governance.models import QueryRun
 from metricpilot.governance.seal import Sealer
@@ -26,6 +28,7 @@ from metricpilot.semantic.config import TenantRegistry
 from metricpilot.semantic.embeddings import HashingEmbedder
 from metricpilot.semantic.linker import SchemaLinker
 from metricpilot.semantic.rerank import KeywordReranker
+from metricpilot.services import Services
 from metricpilot.settings import PROJECT_ROOT, Settings
 from metricpilot.sql.engine import DuckDBEngine, Execution, WarehouseEngine
 from metricpilot.sql.resultset import ResultSet, apply_k_anonymity
@@ -36,14 +39,6 @@ from scripts.seed_warehouses import seed_duckdb
 WAREHOUSE = PROJECT_ROOT / "data" / "warehouse.duckdb"
 SAAS, HOSPITAL = "saas-analytics", "hospital-ops"
 
-# Only for `-m postgres`: `docker compose up -d postgres`, or the service container in CI.
-POSTGRES_ADMIN = os.environ.get(
-    "TEST_POSTGRES_ADMIN_DSN", "postgresql://metricpilot:metricpilot-dev@127.0.0.1:5433/metricpilot"
-)
-POSTGRES_READER = os.environ.get(
-    "TEST_POSTGRES_READER_DSN", "postgresql://metricpilot_ro:reader-dev@127.0.0.1:5433/metricpilot"
-)
-
 
 def pytest_configure(config: pytest.Config) -> None:
     if not hasattr(config, "workerinput"):  # the controller, or the only process
@@ -53,24 +48,6 @@ def pytest_configure(config: pytest.Config) -> None:
 @cache
 def load_registry() -> TenantRegistry:
     return TenantRegistry.load(PROJECT_ROOT / "configs" / "tenants")
-
-
-async def empty_control_database() -> str:
-    """A database of its own on the test server, one per worker, with nothing in it. Returns how to reach it."""
-    name = f"metricpilot_test_{os.environ.get('PYTEST_XDIST_WORKER', 'main')}"
-    admin = await asyncpg.connect(POSTGRES_ADMIN)
-    try:
-        if not await admin.fetchval("SELECT 1 FROM pg_database WHERE datname = $1", name):
-            await admin.execute(f"CREATE DATABASE {name}")
-    finally:
-        await admin.close()
-    dsn = f"{POSTGRES_ADMIN.rsplit('/', 1)[0]}/{name}"
-    connection = await asyncpg.connect(dsn)
-    try:
-        await connection.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
-    finally:
-        await connection.close()
-    return dsn
 
 
 def view_of(user_id: str, *, reveal: bool = False) -> AccessView:
@@ -196,6 +173,50 @@ class Office:
 
     async def trace(self, run: QueryRun) -> list[tuple[str, str]]:
         return [(step.state, step.status) for step in await self.store.steps(run.id)]
+
+
+# -- the service over HTTP -------------------------------------------------------------------------------------------------
+
+
+class Client:
+    def __init__(self, http: httpx.AsyncClient, app: FastAPI) -> None:
+        self.http, self.app = http, app
+        self.services: Services = app.state.services
+
+    async def call(self, user: str, method: str, path: str, **more: Any) -> httpx.Response:
+        tenant = next(tenant.tenant_id for tenant in self.services.registry if tenant.user(user))
+        signed_in = await self.http.post("/api/v1/dev/token", json={"tenant_id": tenant, "user_id": user})
+        headers = {"Authorization": f"Bearer {signed_in.json()['token']}"}
+        return await self.http.request(method, f"/api/v1{path}", headers=headers, **more)
+
+    async def ask(self, user: str, question: str, **more: Any) -> dict[str, Any]:
+        response = await self.call(user, "POST", "/query", json={"question": question, **more})
+        assert response.status_code == 200, response.text
+        run: dict[str, Any] = response.json()
+        return run
+
+
+def settings_for(tmp_path: Path, **more: Any) -> Settings:
+    """Files only: DuckDB for the warehouse, SQLite for the records."""
+    more.setdefault("database_url", f"sqlite+aiosqlite:///{(tmp_path / 'api.db').as_posix()}")
+    return Settings(_env_file=None, metricpilot_env="test", embedding_store_path=None, **more)
+
+
+@asynccontextmanager
+async def serving(settings: Settings) -> AsyncIterator[Client]:
+    app = create_app(settings)
+    transport = httpx.ASGITransport(app)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=transport, base_url="http://api") as http,
+    ):
+        yield Client(http, app)
+
+
+@pytest.fixture
+async def api(tmp_path: Path) -> AsyncIterator[Client]:
+    async with serving(settings_for(tmp_path)) as client:
+        yield client
 
 
 @pytest.fixture

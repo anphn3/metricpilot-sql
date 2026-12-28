@@ -6,28 +6,22 @@ The control plane lives in SQLite here and in Postgres under docker compose, so 
 from __future__ import annotations
 
 import asyncio
-import itertools
 import json
-import re
-import sqlite3
-from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Callable
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-import asyncpg
 import pytest
-from sqlalchemy import JSON, DateTime
 
 from metricpilot.core.clock import utcnow
-from metricpilot.core.errors import NotFoundError
+from metricpilot.core.errors import ConflictError, NotFoundError
 from metricpilot.core.jsonutil import sha256_hex
-from metricpilot.governance.models import SEALED_TABLES, Base, QueryRun, VerifiedQuery
+from metricpilot.governance.models import SEALED_TABLES, QueryRun, VerifiedQuery
 from metricpilot.governance.seal import Sealer
 from metricpilot.governance.store import Entry, RunRecorder, Store
 from metricpilot.governance.verify import SealReport, verify_run, verify_tenant
-from tests.conftest import empty_control_database
+from tests.ledger import Ledger, PostgresLedger, SqliteLedger, empty_control_database
 
 pytestmark = pytest.mark.tampers
 
@@ -84,82 +78,6 @@ def approval(run: QueryRun, query_id: str) -> VerifiedQuery:
         metrics=["free_beds"], tables=["beds"], columns=["beds.free"], dependencies={"table:beds": "abc"},
         config_fingerprint="c1", as_of=date(2026, 11, 30), result_hash=run.result_hash or "", status="active",
     )  # fmt: skip
-
-
-class Ledger(ABC):
-    """The database, opened the way an intruder or a careless migration would."""
-
-    url: str
-
-    @abstractmethod
-    async def sql(self, statement: str, *values: Any) -> list[tuple[Any, ...]]: ...
-
-    @abstractmethod
-    def something(self, kind: Any) -> Any:
-        """For a column that holds nothing."""
-
-    async def change(self, table: str, column: str, where: str) -> None:
-        [(before,)] = await self.sql(f"SELECT {column} FROM {table} WHERE {where}")
-        kind = Base.metadata.tables[table].columns[column].type
-        after = self.something(kind) if before is None else _different(before)
-        assert after != before
-        await self.sql(f"UPDATE {table} SET {column} = ? WHERE {where}", after)
-
-
-class SqliteLedger(Ledger):
-    def __init__(self, path: Path) -> None:
-        self.path, self.url = path, f"sqlite+aiosqlite:///{path.as_posix()}"
-
-    def something(self, kind: Any) -> Any:
-        return "null-no-more"  # SQLite takes any text in any column, also one that no longer loads
-
-    async def sql(self, statement: str, *values: Any) -> list[tuple[Any, ...]]:
-        connection = sqlite3.connect(self.path)
-        try:
-            rows = connection.execute(statement, values).fetchall()
-            connection.commit()
-            return rows
-        finally:
-            connection.close()
-
-
-class PostgresLedger(Ledger):
-    def __init__(self, dsn: str) -> None:
-        self.dsn, self.url = dsn, dsn.replace("postgresql://", "postgresql+asyncpg://")
-
-    def something(self, kind: Any) -> Any:
-        if isinstance(kind, JSON):
-            return '{"added": true}'
-        return utcnow() if isinstance(kind, DateTime) else "null-no-more"
-
-    async def sql(self, statement: str, *values: Any) -> list[tuple[Any, ...]]:
-        number = itertools.count(1)
-        connection = await asyncpg.connect(self.dsn)
-        try:
-            text = re.sub(r"\?", lambda _: f"${next(number)}", statement)
-            return [tuple(row) for row in await connection.fetch(text, *values)]
-        finally:
-            await connection.close()
-
-
-def _different(value: Any) -> Any:
-    if isinstance(value, bool):
-        return not value
-    if isinstance(value, date):
-        return value.replace(year=value.year + 1)
-    if isinstance(value, int | float):
-        return 1 - value if value in (0, 1) else value + 1
-    try:
-        parsed = json.loads(value)
-    except ValueError:
-        parsed = None
-    if isinstance(parsed, list):
-        return json.dumps([*parsed, "added"])
-    if isinstance(parsed, dict):
-        return json.dumps({**parsed, "added": True})
-    if len(value) >= 10 and value[4] == "-" and value[7] == "-":  # a date or a timestamp: one year later
-        return f"{int(value[:4]) + 1}{value[4:]}"
-    return f"{value[:-1]}{'y' if value.endswith('x') else 'x'}"  # no longer than before: a column may be full
 
 
 @pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)])
@@ -369,6 +287,24 @@ async def test_the_first_entries_of_a_trail_may_come_all_at_once(store: Store) -
     assert (report.checked["runs"], report.checked["audit_events"]) == (25, 25)
 
 
+async def test_one_question_gets_one_approval_however_many_arrive_at_once(store: Store) -> None:
+    run = await finished_run(store, "run_c", tenant="new-clinic")
+
+    async def approve(number: int) -> bool:
+        note = Entry(
+            "new-clinic", "omar", "lead", "verified_query.approved", "verified_query", f"vq_{number}c"
+        )
+        try:
+            await store.add_verified(approval(run, f"vq_{number}c"), note)
+        except ConflictError:
+            return False
+        return True
+
+    assert sum(await asyncio.gather(*(approve(number) for number in range(8)))) == 1
+    assert len(await store.verified("new-clinic")) == 1
+    assert (await verify_tenant(store, "new-clinic")).status == "intact"
+
+
 HEAD = f"FROM audit_heads WHERE tenant_id = '{TENANT}'"
 FORGED = (
     "INSERT INTO audit_events SELECT tenant_id, 5, at, 'mallory', role, action, subject_kind, subject_id, detail, seal "
@@ -410,10 +346,13 @@ async def test_abandoned_runs_are_closed_and_stay_intact(
         row_count=0, provider="", models=[], input_tokens=0, output_tokens=0, cost_usd=0.0, model_ms=0.0,
         latency_ms=0.0, step_count=0,
     )  # fmt: skip
-    await store.open_run(make("run_dead", long_ago))
+    dead = await store.open_run(make("run_dead", long_ago))
+    for number, state in enumerate(("SCHEMA_LINK", "PLAN_SQL"), 1):
+        await add_step(dead, state, number)
     await store.open_run(make("run_live", utcnow()))
     assert await store.close_abandoned_runs() == 1
-    assert (await store.run(TENANT, "run_dead")).status == "FAILED"
+    closed = await store.run(TENANT, "run_dead")
+    assert (closed.status, closed.step_count) == ("FAILED", 2)
     assert (await store.run(TENANT, "run_live")).status == "RUNNING"
     assert (await verify_tenant(store, TENANT)).status == "intact"
 

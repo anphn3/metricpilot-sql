@@ -171,15 +171,24 @@ def prompt_version(system: str) -> str:
 
 
 def user_prompt(schema: dict[str, Any], question: str, attempts: Sequence[Attempt] = ()) -> str:
-    parts = [f"<schema>\n{_yaml(schema)}</schema>", f"<question>\n{_untagged(question)}\n</question>"]
+    parts = [
+        f"<schema>\n{_unclosed(_yaml(schema))}</schema>",
+        f"<question>\n{_untagged(question)}\n</question>",
+    ]
     if attempts:
-        parts.append(f"<attempts>\n{_yaml([item.model_dump() for item in attempts])}</attempts>")
+        tried = _yaml([item.model_dump() for item in attempts])
+        parts.append(f"<attempts>\n{_unclosed(tried)}</attempts>")
     return "\n\n".join(parts)
 
 
 def _untagged(question: str) -> str:
     """A question cannot close its own block, or open another one."""
     return re.sub(r"<(?=\s*/?\s*(?:schema|question|attempts)\b)", "‹", question.strip(), flags=re.IGNORECASE)
+
+
+def _unclosed(text: str) -> str:
+    """The same for approved questions and earlier attempts. An opening `<` stays: in SQL it means "less than"."""
+    return re.sub(r"<(?=\s*/\s*(?:schema|question|attempts)\b)", "‹", text, flags=re.IGNORECASE)
 
 
 # -- the schema block ----------------------------------------------------------------------------------------------------

@@ -33,6 +33,7 @@ from metricpilot.core.errors import (
 from metricpilot.governance.disclosure import readable
 from metricpilot.governance.models import VerifiedQuery
 from metricpilot.governance.store import Entry, Store
+from metricpilot.governance.verify import check_approvals
 from metricpilot.semantic.access import AccessView
 from metricpilot.semantic.compiler import (
     CANONICAL_DIALECT,
@@ -229,19 +230,28 @@ class Simulator:
 
     # -- verified queries ----------------------------------------------------------------------------------------------
 
-    async def _verified(self, view: AccessView) -> tuple[list[VerifiedQuery], int]:
-        items = await self._store.verified(view.tenant.tenant_id)
-        mine = [item for item in items if readable(item, view)]
-        return mine, len(items) - len(mine)
+    async def _verified(
+        self, view: AccessView, candidate: TenantModel
+    ) -> tuple[list[VerifiedQuery], list[QueryImpact], int]:
+        """Those to try out, those that are not what was approved, and how many this person cannot read."""
+        found = await check_approvals(self._store, view.tenant.tenant_id)
+        mine = [item for item in found.genuine if readable(item, view)]
+        message = "It was changed in the database after its approval, so it is not used."
+        altered = [
+            _impact(item, candidate, message).model_copy(update={"effect": "review", "needs_approval": True})
+            for item in found.altered
+            if readable(item, view)
+        ]
+        return mine, altered, len(found.genuine) + len(found.altered) - len(mine) - len(altered)
 
     async def _queries_under(
         self, view: AccessView, candidate: TenantModel, kpi: Kpi, change: WhatIf
     ) -> tuple[list[QueryImpact], int]:
-        items, hidden = await self._verified(view)
+        items, altered, hidden = await self._verified(view, candidate)
         found = await asyncio.gather(
             *(self._query_under(view, candidate, kpi, change, item) for item in items)
         )
-        return sorted(found, key=_urgency), hidden
+        return sorted([*altered, *found], key=_urgency), hidden
 
     async def _query_under(
         self, view: AccessView, candidate: TenantModel, kpi: Kpi, change: WhatIf, item: VerifiedQuery
@@ -276,9 +286,8 @@ class Simulator:
     async def _queries_without(
         self, view: AccessView, candidate: TenantModel, column: str
     ) -> tuple[list[QueryImpact], int]:
-        items, hidden = await self._verified(view)
+        items, found, hidden = await self._verified(view, candidate)
         sandbox = SqlSandbox(_as(view, candidate), self._engine.dialect)
-        found: list[QueryImpact] = []
         for item in items:
             impact = _impact(item, candidate, "It does not read this column.")
             if column in item.columns:

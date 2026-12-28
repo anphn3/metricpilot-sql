@@ -51,6 +51,7 @@ from metricpilot.core.errors import (
 from metricpilot.core.jsonutil import new_id
 from metricpilot.governance.models import QueryRun, RunStep, VerifiedQuery
 from metricpilot.governance.store import Entry, RunRecorder, StepStatus, Store
+from metricpilot.governance.verify import check_approvals
 from metricpilot.llm.base import (
     LLMClient,
     LLMRequest,
@@ -306,8 +307,8 @@ class _Run:
                 note.title = f"All {len(self.view.tables)} readable tables, names and types only"
                 note.detail = {"tables": [{"name": name, "via": "all"} for name in self.view.tables]}
                 return "PLAN_SQL"
-            stored = await self.copilot.store.verified(tenant.tenant_id)
-            self.verified = memory.usable(stored, self.view)
+            approved = await check_approvals(self.copilot.store, tenant.tenant_id)
+            self.verified = memory.usable(approved.genuine, self.view)
             if not self.view.reveal:
                 self.replayed = memory.same_question(self.question, self.verified, tenant)
             linked = await asyncio.to_thread(
@@ -329,7 +330,8 @@ class _Run:
                 "hits": [hit.model_dump() for hit in linked.hits],
                 "embedder": linked.embedder,
                 "reranker": linked.reranker,
-                "stale_verified_queries": len(stored) - len(self.verified),
+                "stale_verified_queries": len(approved.genuine) - len(self.verified),
+                "altered_verified_queries": len(approved.altered) + approved.unreadable,
             }
         return "PLAN_SQL"
 

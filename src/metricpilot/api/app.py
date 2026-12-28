@@ -66,7 +66,7 @@ from metricpilot.governance.disclosure import (
 from metricpilot.governance.models import QueryRun, RunStep, VerifiedQuery
 from metricpilot.governance.packet import AuditPacket, PacketCheck, as_markdown, check_packet, export_packet
 from metricpilot.governance.store import RunStatus
-from metricpilot.governance.verify import verify_run, verify_tenant
+from metricpilot.governance.verify import check_approvals, verify_run, verify_tenant
 from metricpilot.semantic.access import AccessView
 from metricpilot.semantic.config import TenantModel, User
 from metricpilot.services import Services, open_services
@@ -229,9 +229,10 @@ def _routes(app: FastAPI) -> None:
         """One's own, or everybody's in the organization for those who look after them."""
         who = view.principal
         only = None if who.has("view_all_runs") else who.user_id
-        found = await services.store.runs(who.tenant_id, user_id=only, status=status, limit=limit)
+        found, unreadable = await services.store.runs(who.tenant_id, user_id=only, status=status, limit=limit)
         levels = [(run, discloses(view.tenant, who, run)) for run in found]
-        return RunsOut(runs=[show_row(run, level) for run, level in levels if level is not None])
+        shown = [show_row(run, level) for run, level in levels if level is not None]
+        return RunsOut(runs=shown, unreadable=unreadable)
 
     @app.get("/api/v1/runs/{run_id}")
     async def one_run(services: ServicesDep, view: ViewDep, run_id: str) -> dict[str, Any]:
@@ -307,20 +308,21 @@ def _routes(app: FastAPI) -> None:
     async def verified_queries(
         services: ServicesDep, view: ViewDep, retired: Annotated[bool, Query()] = False
     ) -> VerifiedListOut:
-        found = await services.store.verified(view.tenant.tenant_id, retired=retired)
-        mine = [item for item in found if readable(item, view)]
-        return VerifiedListOut(
-            verified_queries=[_verified(item, view.tenant) for item in mine], hidden=len(found) - len(mine)
-        )
+        found = await check_approvals(services.store, view.tenant.tenant_id, retired=retired)
+        altered = {item.id for item in found.altered}
+        both = sorted([*found.genuine, *found.altered], key=lambda item: item.approved_at, reverse=True)
+        mine = [_verified(item, view.tenant, item.id in altered) for item in both if readable(item, view)]
+        return VerifiedListOut(verified_queries=mine, hidden=len(both) - len(mine))
 
     @app.post("/api/v1/verified-queries", status_code=201)
     async def approve(services: ServicesDep, view: ViewDep, body: ApprovalRequest) -> VerifiedOut:
         item = await services.approvals.approve(view, body.run_id, sql=body.sql, note=body.note)
-        return _verified(item, view.tenant)
+        return _verified(item, view.tenant, altered=False)
 
     @app.post("/api/v1/verified-queries/{query_id}/retire")
     async def retire(services: ServicesDep, view: ViewDep, query_id: str) -> VerifiedOut:
-        return _verified(await services.approvals.retire(view.principal, query_id), view.tenant)
+        item = await services.approvals.retire(view.principal, query_id)
+        return _verified(item, view.tenant, altered=not services.store.sealer.holds(item))
 
     @app.post("/api/v1/simulator/metric-impact")
     async def metric_impact(services: ServicesDep, view: ViewDep, body: WhatIf) -> Simulation:
@@ -434,12 +436,13 @@ def _linking(services: Services) -> LinkingOut:
     return LinkingOut(embedder=embedder, reranker=reranker)
 
 
-def _verified(item: VerifiedQuery, tenant: TenantModel) -> VerifiedOut:
-    names = set(VerifiedOut.model_fields) - {"approved_at", "changed_since"}
+def _verified(item: VerifiedQuery, tenant: TenantModel, altered: bool) -> VerifiedOut:
+    names = set(VerifiedOut.model_fields) - {"approved_at", "changed_since", "altered"}
     return VerifiedOut(
         **{name: getattr(item, name) for name in names},
         approved_at=item.approved_at.isoformat(),
         changed_since=changed_since(item, tenant),
+        altered=altered,
     )
 
 

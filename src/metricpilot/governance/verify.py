@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, cast
@@ -12,6 +13,8 @@ from metricpilot.core.jsonutil import sha256_hex
 from metricpilot.governance.models import AuditEvent, AuditHead, QueryRun, RunStep, VerifiedQuery
 from metricpilot.governance.seal import Sealer
 from metricpilot.governance.store import Snapshot, Store
+
+logger = logging.getLogger(__name__)
 
 RecordKind = Literal["run", "step", "verified_query", "audit_event", "audit_head"]
 Problem = Literal["altered", "missing", "contradicts"]
@@ -154,12 +157,32 @@ def check_trail(sealer: Sealer, events: Sequence[AuditEvent], head: AuditHead | 
 async def verify_run(store: Store, tenant_id: str, run_id: str) -> tuple[SealReport, Snapshot]:
     """One run, its steps, the queries verified from it, and the entries about them."""
     stored = await store.snapshot(tenant_id, run_id)
-    broken: list[Finding] = []
-    for entry in stored.events:
-        if not store.sealer.holds(entry, stored.seals_before.get(entry.seq - 1, "")):
-            message = f"Entry {entry.seq} ({entry.action}) does not match its seal or its place in the trail."
-            broken.append(_finding("audit_event", str(entry.seq), "altered", message))
-    return _report(store.sealer, stored, _check_records(store.sealer, stored, broken)), stored
+    found = _check_records(store.sealer, stored, _check_excerpt(store.sealer, stored))
+    return _report(store.sealer, stored, found), stored
+
+
+@dataclass(frozen=True)
+class Approvals:
+    genuine: list[VerifiedQuery]
+    altered: list[VerifiedQuery]  # not what was approved, or put back after it was retired
+    unreadable: int
+
+
+async def check_approvals(store: Store, tenant_id: str, *, retired: bool = False) -> Approvals:
+    """The verified queries, told apart before anybody uses one: a name under a query stands for this text only."""
+    stored = await store.approvals(tenant_id, retired=retired)
+    trail = _trail(stored, _check_excerpt(store.sealer, stored))
+    genuine: list[VerifiedQuery] = []
+    altered: list[VerifiedQuery] = []
+    for item in stored.verified:
+        (altered if check_verified(store.sealer, item, trail) else genuine).append(item)
+    unreadable = sum(table == VerifiedQuery.__tablename__ for table, _ in stored.unreadable)
+    if altered or unreadable:
+        logger.error(
+            "%d verified queries of %s are not what was approved, and are not used: %s",
+            len(altered) + unreadable, tenant_id, ", ".join(item.id for item in altered) or "unreadable",
+        )  # fmt: skip
+    return Approvals(genuine, altered, unreadable)
 
 
 async def verify_tenant(store: Store, tenant_id: str) -> SealReport:
@@ -178,6 +201,20 @@ async def verify_tenant(store: Store, tenant_id: str) -> SealReport:
                 message = "The trail names this record, but it is no longer stored."
                 found.append(_finding(cast(RecordKind, kind), id_, "missing", message))
     return _report(store.sealer, stored, found)
+
+
+def _check_excerpt(sealer: Sealer, stored: Snapshot) -> list[Finding]:
+    """Some entries of the trail. Each one can be checked, but not that none is missing between them."""
+    return [
+        _finding(
+            "audit_event",
+            str(entry.seq),
+            "altered",
+            f"Entry {entry.seq} ({entry.action}) does not match its seal or its place in the trail.",
+        )
+        for entry in stored.events
+        if not sealer.holds(entry, stored.seals_before.get(entry.seq - 1, ""))
+    ]
 
 
 def _trail(stored: Snapshot, broken: Sequence[Finding]) -> Trail:

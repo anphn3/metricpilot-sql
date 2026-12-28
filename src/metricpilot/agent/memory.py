@@ -1,7 +1,8 @@
 """Verified queries: SQL that a named person approved for a question.
 
 What is stored is the SQL as it was written, before any tenant filter or limit. Each use goes through the sandbox
-again with the rights of whoever asks, so an approval never widens what anybody can see.
+again with the rights of whoever asks, so an approval never widens what anybody can see. A query that was edited in the
+database is not the one that was approved, and is not used (`governance.verify.check_approvals`).
 
 A verified query names the definitions it was approved under, by hash. When one of them changes, the query goes stale:
 it is still listed, but no question gets to use it until somebody approves it again.
@@ -9,7 +10,6 @@ it is still listed, but no question gets to use it until somebody approves it ag
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 
 from metricpilot.core.auth import Principal
@@ -18,7 +18,7 @@ from metricpilot.core.errors import AuthorizationError, ConflictError, NotFoundE
 from metricpilot.core.jsonutil import new_id
 from metricpilot.governance.disclosure import discloses, readable
 from metricpilot.governance.models import QueryRun, VerifiedQuery
-from metricpilot.governance.store import Entry, Store
+from metricpilot.governance.store import Entry, Store, plain
 from metricpilot.semantic.access import AccessView
 from metricpilot.semantic.config import TenantModel
 from metricpilot.semantic.linker import Exemplar
@@ -57,15 +57,11 @@ def exemplars(items: Sequence[VerifiedQuery]) -> list[Exemplar]:
 def same_question(question: str, items: Sequence[VerifiedQuery], tenant: TenantModel) -> VerifiedQuery | None:
     """The approved answer to exactly this question. "Last month" means another month on another day, so an answer
     approved on an earlier data date only serves as an example."""
-    asked = _plain(question)
+    asked = plain(question)
     for item in items:
-        if _plain(item.question) == asked and item.as_of == tenant.warehouse.as_of:
+        if plain(item.question) == asked and item.as_of == tenant.warehouse.as_of:
             return item
     return None
-
-
-def _plain(question: str) -> str:
-    return " ".join(re.findall(r"\w+", question.lower()))
 
 
 class VerifiedQueries:
@@ -85,10 +81,11 @@ class VerifiedQueries:
         level = discloses(view.tenant, who, run)
         if level is None:
             raise NotFoundError("there is no such run")
+        if not self._store.sealer.holds(run):
+            raise ConflictError(
+                "The record of this run was changed after it was written. It cannot be approved."
+            )
         self._check_run(run, readable=level in ("full", "result"))
-        active = await self._store.verified(who.tenant_id)
-        if any(_plain(item.question) == _plain(run.question) for item in active):
-            raise ConflictError("There is a verified query for this question already. Retire that one first.")
         original = run.generated_sql or ""
         text = (sql or original).strip()
         verdict, fingerprint = await self._run_as(view, text)
