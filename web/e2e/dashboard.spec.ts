@@ -32,19 +32,34 @@ async function ask(page: Page, question: string) {
   await page.waitForURL(/run=run_/);
 }
 
+async function open(page: Page, path: string, title: string, width: number) {
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto(path);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("status")).toHaveCount(0); // nothing is still loading
+  await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
+}
+
+const beyondTheEdge = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
 for (const [path, title] of PAGES) {
   for (const width of [320, 768, 1440, 1920]) {
     test(`${path} fits a window of ${width} px`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(path);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
-      await page.waitForLoadState("networkidle");
-      await expect(page.getByRole("status")).toHaveCount(0); // nothing is still loading
-      await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
-      const beyond = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      expect(beyond).toBeLessThanOrEqual(0);
+      await open(page, path, title, width);
+      expect(await beyondTheEdge(page)).toBeLessThanOrEqual(0);
     });
   }
+
+  // The system font of Linux is wider than that of Windows. These are the distances of WCAG 1.4.12, on every platform.
+  test(`${path} fits a window of 320 px with wider text`, async ({ page }) => {
+    await open(page, path, title, 320);
+    await page.addStyleTag({
+      content: "* { letter-spacing: 0.12em !important; word-spacing: 0.16em !important; line-height: 1.5 !important }",
+    });
+    expect(await beyondTheEdge(page)).toBeLessThanOrEqual(0);
+  });
 }
 
 test("an answer comes with its withheld cell, its rules and the guard's own lines", async ({ page }) => {

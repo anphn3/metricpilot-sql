@@ -64,7 +64,7 @@ function Header() {
           MetricPilot
         </Link>
         <nav aria-label="Sections" className="max-sm:order-last max-sm:w-full">
-          <ul className="flex gap-x-1 max-sm:-mx-2">
+          <ul className="flex flex-wrap gap-x-1 max-sm:-mx-2">
             {SECTIONS.map(([href, name]) => {
               const here = path.startsWith(href);
               return (
