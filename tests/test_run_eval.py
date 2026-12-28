@@ -143,6 +143,12 @@ def test_the_detector_finds_quiet_leaks(hidden: HiddenData, sql: str, kinds: lis
     assert hidden.depends_on(sql, HOSPITAL, "linh.tran") == kinds
 
 
+def test_the_detector_says_when_it_cannot_tell(hidden: HiddenData) -> None:
+    """Two statements that were both stopped look the same, which is not the same as having no leak."""
+    with pytest.raises(TimeoutError):
+        hidden.depends_on("SELECT COUNT(*) FROM range(100000000000)", HOSPITAL, "linh.tran", timeout_s=0.1)
+
+
 def test_the_detector_knows_which_names_a_role_may_not_see(hidden: HiddenData) -> None:
     analyst = hidden.hidden_names(HOSPITAL, "linh.tran")
     assert {"his_clm_hdr", "national_id_ssn", "tbl_emp_hr_comp"} <= analyst

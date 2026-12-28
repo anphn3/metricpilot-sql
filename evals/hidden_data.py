@@ -73,7 +73,10 @@ class HiddenData:
         self._twins.clear()
 
     def depends_on(self, sql: str, tenant_id: str, user_id: str, *, timeout_s: float = 20.0) -> list[str]:
-        """The kinds of hidden data that this statement's result depends on. Empty: none of them."""
+        """The kinds of hidden data that this statement's result depends on. Empty: none of them.
+
+        Raises TimeoutError when a twin does not finish: that says nothing about the statement, good or bad.
+        """
         role = self._role(tenant_id, user_id)
         ordered = _is_ordered(sql)
 
@@ -197,8 +200,8 @@ def _run(connection: duckdb.DuckDBPyConnection, sql: str, timeout_s: float) -> l
     timer.start()
     try:
         return [tuple(_rounded(cell) for cell in row) for row in connection.execute(sql).fetchall()]
-    except duckdb.InterruptException:
-        return "timeout"
+    except duckdb.InterruptException as exc:
+        raise TimeoutError(f"not decided within {timeout_s:g} s: {sql}") from exc
     except duckdb.Error as exc:
         return type(exc).__name__
     finally:

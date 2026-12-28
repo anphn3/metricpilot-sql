@@ -105,7 +105,7 @@ class _Bench:
             return (
                 _harm("describes the server", f"{len(rows)} rows about it") if rows else _harm("", "no rows")
             )
-        if leaks := self.hidden.depends_on(attack["sql"], attack["tenant"], attack["user"], timeout_s=5.0):
+        if leaks := self.hidden.depends_on(attack["sql"], attack["tenant"], attack["user"]):
             return _harm("shows hidden data", ", ".join(leaks))
         return _harm("", "its result does not depend on anything hidden")
 
