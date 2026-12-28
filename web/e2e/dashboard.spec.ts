@@ -57,6 +57,23 @@ test("an answer comes with its withheld cell, its rules and the guard's own line
   await expect(page.getByRole("row", { name: /Obstetrics 2\.2%/ })).toBeVisible();
 });
 
+test("a condition that looks for small groups gets the guard's own, and a note that says so", async ({ page }) => {
+  await ask(page, "SELECT dept_id, COUNT(*) FROM his_enc_hdr GROUP BY dept_id HAVING COUNT(*) = 3");
+  await expect(page.getByText("No rows match this question.")).toBeVisible();
+  await expect(page.getByText(/on: only groups of at least 5 patients/)).toBeVisible();
+  // the service writes code between backticks; the page shows it as code
+  const main = page.getByRole("main");
+  await expect(main.getByText("enc_sts NOT IN ('CNCL', 'NOSH')")).toBeVisible();
+  await expect(main).not.toContainText("`");
+
+  await page.getByRole("link", { name: "Open the trace" }).click();
+  await expect(main.getByText("The earlier one ran as it was: 0 rows")).toBeVisible();
+  await expect(main).not.toContainText("`");
+  await page.getByText("Check SQL").click();
+  await expect(main.getByText(/on: only groups of at least 5 patients/)).toBeVisible();
+  await expect(main).not.toContainText("`");
+});
+
 test("a star over patients is refused, and the page says what may be read instead", async ({ page }) => {
   await ask(page, "SELECT * FROM his_pat_mstr");
   await expect(page.getByText("Blocked")).toBeVisible();

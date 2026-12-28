@@ -11,7 +11,7 @@ import { Approval } from "./approval";
 import { Choice } from "./choice";
 import { Figure, ResultView } from "./result-view";
 import { useSession } from "./session";
-import { CopyButton, Legend, SqlView } from "./sql-view";
+import { CopyButton, Legend, SqlView, Ticked } from "./sql-view";
 import { Outcome } from "./states";
 
 /** The answer on one side, the SQL behind it on the other. */
@@ -45,7 +45,9 @@ function Answered({ run }: { run: Run }) {
           <h3>How it was counted</h3>
           <ul className="mt-1 grid gap-1">
             {answer.caveats.map((caveat) => (
-              <li key={caveat.code + caveat.message}>{caveat.message}</li>
+              <li key={caveat.code + caveat.message}>
+                <Ticked text={caveat.message} />
+              </li>
             ))}
           </ul>
         </section>

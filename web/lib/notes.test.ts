@@ -71,6 +71,28 @@ test("every line the guard wrote is marked and explained once", () => {
   );
 });
 
+test("a condition that the guard added against small groups is explained, alone or behind the query's own", () => {
+  const privacy = { threshold: 5, label: "patients", hidden: [], floors: 1 };
+  const having = (condition: string) =>
+    annotate(`SELECT\n  e.dept_id\nFROM his_enc_hdr AS e\nGROUP BY\n  e.dept_id\nHAVING\n${condition}\nLIMIT 500`, { organization: "", privacy });
+
+  const shared = having("  COUNT(*) = 3 AND COALESCE(NULLIF(COUNT(DISTINCT e.pat_id), 0), 5) >= 5");
+  assert.deepEqual(shared.notes, [
+    {
+      kind: "guard",
+      lines: [7],
+      texts: ["From `COALESCE` on: only groups of at least 5 patients. Otherwise a query could search for smaller ones."],
+    },
+  ]);
+  const alone = having("  COALESCE(\n    LEAST(NULLIF(COUNT(DISTINCT e.pat_id), 0), NULLIF(COUNT(DISTINCT p.pat_id), 0)),\n    5\n  ) >= 5");
+  assert.deepEqual(
+    alone.lines.flatMap((line, at) => (line.mark === "guard" ? [at + 1] : [])),
+    [7, 8, 9, 10],
+  );
+  assert.deepEqual(alone.notes[0]!.texts, ["Only groups of at least 5 patients. Otherwise a query could search for smaller ones."]);
+  assert.deepEqual(having("  COUNT(*) >= 5").notes, []);
+});
+
 test("a condition is found under any alias and in either way of writing NOT IN", () => {
   const { notes, unplaced } = annotate(GOVERNED, {
     organization: "",

@@ -11,6 +11,7 @@ import type { Run, RunRow, StepLine } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { RunView } from "./run-view";
 import { useSession } from "./session";
+import { Ticked } from "./sql-view";
 import { Failure, Loading, Outcome } from "./states";
 
 const answered = new Map<string, Run>(); // Back and Forward show an answer again without asking for it
@@ -148,7 +149,9 @@ function Progress({ steps }: { steps: StepLine[] }) {
       {steps.map((step) => (
         <li key={step.seq} className="grid grid-cols-[6rem_minmax(0,1fr)_max-content] gap-3 border-b border-line py-2">
           <span className="font-semibold">{STAGE[step.state]}</span>
-          <span className={step.status === "ok" ? "" : "text-warn"}>{step.title}</span>
+          <span className={step.status === "ok" ? "" : "text-warn"}>
+            <Ticked text={step.title} />
+          </span>
           <span className="text-soft tabular-nums">{duration(step.latency_ms)}</span>
         </li>
       ))}

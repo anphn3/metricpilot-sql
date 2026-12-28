@@ -6,16 +6,16 @@ import { useMemo, useState, type ReactNode } from "react";
 import { download } from "@/lib/api";
 import { diffLines } from "@/lib/diff";
 import { duration, moment, money, percent, plural, words } from "@/lib/format";
-import { annotate } from "@/lib/notes";
+import { annotate, type Sources } from "@/lib/notes";
 import { STAGE } from "@/lib/stages";
-import type { Rewrite, Step, Trace as TraceData, Violation } from "@/lib/types";
+import type { Step, Trace as TraceData, Violation } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { bars, repairs } from "@/lib/waterfall";
 import { Approval } from "./approval";
 import { Facts } from "./facts";
 import { Barred, Marked, Warning } from "./icons";
 import { useNames, useSession } from "./session";
-import { DiffView, SqlView } from "./sql-view";
+import { DiffView, SqlView, Ticked } from "./sql-view";
 import { Failure, Loading, Outcome } from "./states";
 import { PacketCheckForm, Seals } from "./traces";
 
@@ -171,7 +171,9 @@ function Detail({ step, steps }: { step: Step; steps: Step[] }) {
       </h2>
       {step.detail ? (
         <>
-          <p className="mt-1 mb-5 max-w-prose wrap-anywhere">{step.title}</p>
+          <p className="mt-1 mb-5 max-w-prose wrap-anywhere">
+            <Ticked text={step.title} />
+          </p>
           <Contents step={step} steps={steps} />
         </>
       ) : (
@@ -230,11 +232,12 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Sql({ sql, label, rewrites, refusals, said }: { sql: string; label: string; rewrites?: Rewrite[]; refusals?: Violation[]; said?: string }) {
+function Sql({ sql, label, ...more }: { sql: string; label: string } & Omit<Sources, "organization">) {
   const { me } = useSession();
+  const { rewrites, privacy, refusals, said } = more;
   const annotated = useMemo(
-    () => annotate(sql, { organization: me.tenant_name, rewrites, refusals, said }),
-    [sql, me.tenant_name, rewrites, refusals, said],
+    () => annotate(sql, { organization: me.tenant_name, rewrites, privacy, refusals, said }),
+    [sql, me.tenant_name, rewrites, privacy, refusals, said],
   );
   return <SqlView of={annotated} label={label} />;
 }
@@ -307,7 +310,7 @@ function Planning({ detail }: { detail: Loose }) {
           ["Wrote", `${detail.output_tokens.toLocaleString("en-US")} tokens`],
           [detail.simulated ? "Assumed for a real model" : "Took", `${duration(detail.model_ms)}, ${money(detail.cost_usd)}`],
           ["Fallback", detail.fallback_used ? "The provider answered with its fallback model" : null],
-          ["Could not answer", detail.cannot_answer],
+          ["Could not answer", detail.cannot_answer && <Ticked key="why" text={detail.cannot_answer} />],
         ]}
       />
       {detail.sql && (
@@ -335,7 +338,7 @@ function Checking({ detail, said }: { detail: Loose; said: string }) {
         <ul className="mb-6 border-t border-line">
           {advice.map((item) => (
             <li key={item.code + item.message} className="border-b border-line py-2">
-              {item.message}
+              {item.message !== said && <Ticked text={item.message} />}
               <span className="block font-mono text-sm text-soft">{item.code}</span>
             </li>
           ))}
@@ -343,7 +346,7 @@ function Checking({ detail, said }: { detail: Loose; said: string }) {
       )}
       {detail.governed_sql ? (
         <Block title="The SQL after the guard">
-          <Sql sql={detail.governed_sql} label="SQL after the guard" rewrites={detail.rewrites} />
+          <Sql sql={detail.governed_sql} label="SQL after the guard" rewrites={detail.rewrites} privacy={detail.k_anonymity} />
         </Block>
       ) : (
         <Block title="The SQL it stopped">
@@ -374,13 +377,14 @@ function Repair({ step, steps }: { step: Step; steps: Step[] }) {
   const lines = useMemo(() => (repair?.after ? diffLines(repair.before, repair.after) : null), [repair?.before, repair?.after]);
   if (!repair) return null;
   const outcome = steps.find((other) => other.seq > step.seq && other.state === "EXECUTE");
+  const database = step.detail?.cause === "warehouse";
   return (
     <>
-      <Block title={step.detail?.cause === "warehouse" ? "What the database said" : "What the guard said"}>
+      <Block title={database ? "What the database said" : "What the guard said"}>
         <ul className="grid gap-1">
           {repair.problems.map((problem) => (
-            <li key={problem} className="font-mono text-sm wrap-anywhere text-bad">
-              {problem}
+            <li key={problem} className={`wrap-anywhere text-bad ${database ? "font-mono text-sm" : ""}`}>
+              {database ? problem : <Ticked text={problem} />}
             </li>
           ))}
         </ul>
@@ -391,12 +395,14 @@ function Repair({ step, steps }: { step: Step; steps: Step[] }) {
         </Block>
       ) : (
         <p className="mt-6">
-          <Marked icon={<Barred />}>The model gave no second query.</Marked>
+          <Marked icon={<Barred />}>The model knew no better query.</Marked>
         </p>
       )}
       {outcome && (
         <p className="mt-4">
-          {outcome.status === "ok" ? `The repaired query ran: ${outcome.title}.` : "The next query failed as well."}
+          {outcome.status !== "ok"
+            ? "The next query failed as well."
+            : `${lines ? "The repaired query ran" : "The earlier one ran as it was"}: ${outcome.title}.`}
         </p>
       )}
     </>

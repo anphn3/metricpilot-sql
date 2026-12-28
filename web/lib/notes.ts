@@ -75,6 +75,16 @@ export function annotate(sql: string, from: Sources): Annotated {
     const counters = holding((line) => /\bAS mp_k\d*\b/.test(line)).map(([at]): [number, number] => [start(text, at), at]);
     add("guard", counters, `Counts the ${label} behind each number. Fewer than ${threshold}, and the number is withheld.`);
   }
+  if (from.privacy?.floors) {
+    const { label, threshold } = from.privacy;
+    const floors = holding((line, at) => line.endsWith(`) >= ${threshold}`) && text[start(text, at)]!.includes("COALESCE("));
+    const shared = floors.some(([at]) => !/^\s*(AND )?COALESCE\(/.test(text[start(text, at)]!));
+    add(
+      "guard",
+      floors.map(([at]): [number, number] => [start(text, at), at]),
+      `${shared ? "From `COALESCE` on: only" : "Only"} groups of at least ${threshold} ${label}. Otherwise a query could search for smaller ones.`,
+    );
+  }
 
   const unplaced: string[] = [];
   const byLine = new Map<string, Note>();

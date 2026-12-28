@@ -446,6 +446,7 @@ class _Run:
                 "violations": [item.model_dump() for item in verdict.violations],
                 "advice": [item.model_dump() for item in verdict.advice],
                 "rewrites": [item.model_dump() for item in verdict.rewrites],
+                "k_anonymity": verdict.k_anonymity.model_dump() if verdict.k_anonymity else None,
                 "governed_sql": verdict.governed_sql,
             }
             if verdict.status != "allowed":

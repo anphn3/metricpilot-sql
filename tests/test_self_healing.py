@@ -277,8 +277,10 @@ async def test_small_groups_leave_no_trace(office: Office) -> None:
     steps = [step.detail for step in await office.store.steps(run.id)]
     stored = json.dumps([run.result, run.answer, run.verdict, run.stop, steps], default=str)
     assert hidden not in stored
-    [execute] = [step for step in await office.store.steps(run.id) if step.state == "EXECUTE"]
-    assert set(execute.detail) == {"dialect", "sql", "rows", "plan_rows", "warehouse_ms", "truncated"}
+    by_state = {step.state: step.detail for step in await office.store.steps(run.id)}
+    assert set(by_state["EXECUTE"]) == {"dialect", "sql", "rows", "plan_rows", "warehouse_ms", "truncated"}
+    assert run.verdict is not None
+    assert by_state["AST_VALIDATE"]["k_anonymity"] == run.verdict["k_anonymity"]  # how, but not whom
 
 
 async def test_opening_restricted_data_needs_a_role_and_a_purpose_and_is_written_down(office: Office) -> None:
