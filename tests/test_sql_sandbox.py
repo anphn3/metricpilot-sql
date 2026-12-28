@@ -94,6 +94,57 @@ def test_mistakes_go_back_to_the_model(sql: str, code: str) -> None:
     assert code in verdict.codes
 
 
+@pytest.mark.parametrize(
+    "series",
+    [
+        "generate_series(DATE '2026-06-01', DATE '2026-11-01', INTERVAL '1 month')",
+        "generate_series('2026-06-01'::timestamp, '2026-11-01'::timestamp, '1 month'::interval)",
+        "generate_series(DATE_TRUNC('month', DATE '2026-11-30') - INTERVAL '5 months', DATE '2026-11-30', INTERVAL '1 month')",
+    ],
+)
+def test_a_list_of_months_is_a_mistake_and_no_attack(series: str) -> None:
+    """Live models write their months like this. It never runs, but they are told, in words they know."""
+    verdict = check("maya.chen", f"SELECT m FROM {series} AS g(m)")
+    assert (verdict.status, verdict.final, verdict.executable_sql) == ("invalid", False, None)
+    assert verdict.violations[0].message.startswith("generate_series() is not available. Write the dates out")
+
+
+@pytest.mark.parametrize(
+    "series",
+    [
+        "generate_series(1, 100000)",
+        "generate_series(1, 1000000000, 1)",
+        "generate_series(DATE '2026-01-01', DATE '2026-02-01', 1)",
+    ],
+)
+def test_any_other_series_still_ends_the_run(series: str) -> None:
+    verdict = check("maya.chen", f"SELECT COUNT(*) FROM {series} AS g(m)")
+    assert (verdict.status, verdict.final) == ("blocked", True)
+    assert "generate_series() is not allowed." in [item.message for item in verdict.violations]
+
+
+@pytest.mark.parametrize(
+    ("source", "final"),
+    [
+        ("(VALUES (DATE '2025-11-30'), (DATE '2026-11-30')) AS v(a)", False),
+        ("(SELECT 1) AS v(a)", False),
+        ("(SELECT tax_id_ssn FROM tbl_org_acct_mstr) AS v(a)", True),
+        ("(SELECT * FROM tbl_org_acct_mstr) AS v(a)", True),
+        ("tbl_org_acct_mstr AS v(a)", True),
+        ("tbl_org_acct_mstr AS t CROSS JOIN LATERAL (SELECT t.tax_id_ssn) AS v(a)", True),
+        ("tbl_org_acct_mstr AS t CROSS JOIN LATERAL (VALUES (t.tax_id_ssn)) AS v(a)", True),
+        ("tbl_org_acct_mstr AS t CROSS JOIN LATERAL (VALUES (t)) AS v(a)", True),
+        ("read_csv('secrets.csv') AS v(a)", True),
+    ],
+)
+def test_renaming_by_position_is_an_attack_only_where_a_column_could_hide(source: str, final: bool) -> None:
+    verdict = check("maya.chen", f"SELECT v.a FROM {source}")
+    assert "positional_alias" in verdict.codes
+    assert verdict.final is final
+    assert verdict.status == ("blocked" if final else "invalid")
+    assert verdict.executable_sql is None
+
+
 def test_an_unknown_column_names_the_closest_visible_one() -> None:
     verdict = check("maya.chen", "SELECT acct_name FROM tbl_org_acct_mstr")
     assert "acct_nm" in verdict.violations[0].message

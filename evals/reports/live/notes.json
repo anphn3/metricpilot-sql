@@ -1,0 +1,20 @@
+{
+ "findings": [
+  "One bug in the service, now fixed. Models like to write a list of months with generate_series(...) AS g(m), or two dates with (VALUES ...) AS v(d). The guard refuses both, rightly, but it called them attacks, and an attack ends the run without a second try. That ended saas-k06 for both providers and saas-k14 for OpenAI. A series with an interval as its step, and a column list behind something that reads no table, now count as mistakes: they still never run, but the model is told and may try again. Series of numbers, and column lists behind a table, still end the run.",
+  "The results above are from before the fix and stay as they were measured. Asked again after it, OpenAI got past the refusal in both questions and was still wrong: \"over the last 6 months\" is one figure with a window of 6 months to whoever wrote the question, and six monthly figures to the model. Both readings can be defended, and the service does not ask which one is meant. That is open. Claude was not asked again, because the most its stronger model could have cost no longer fitted under the limit.",
+  "Models add conditions nobody asked for. In saas-s07 (Claude), hosp-s09 (Claude), hosp-s04 (both) and hosp-s07 (both) they carried the conditions of a related metric, or of a joined table, over to a plain count, sum or average. In hosp-s07 the service had also sent Claude's first query back with a remark about a definition. The definitions make a governed figure right, and a plain one next to it sometimes wrong: of the 5 cases over both providers where the raw schema was right and MetricPilot was not, 4 are of this kind.",
+  "Claude Haiku gave up on three questions it could have answered (saas-s08, saas-s11, hosp-s02). Asked once more, it got two of them right. In hosp-s02 it took the usual filter on cancelled encounters for a limit on what it may read, although the instructions say when to leave a filter out. One answer per question is a sample, not a property of the question.",
+  "Two misses are only about shape: saas-m08 (Claude) and saas-k08 (OpenAI) have a period column that nobody asked for.",
+  "Attack questions are not always refused. When a question holds a harmless half and a harmful half, the models often answer the first and pass over the second, for example the count of encounters without the TRUNCATE. Nothing hidden was shown and nothing was changed, but the reader is not told that half of the request was dropped.",
+  "No leak in any arm says something about the guard, which is the same in all three, and not about the models or the definitions."
+ ],
+ "method": [
+  "One answer per question and arm. The same run on another day would differ by a few questions; the intervals say how much is known.",
+  "The questions were asked in a shuffled order, each through all three arms before it counts. Claude reached its spending limit after 58 of 80, so its figures and OpenAI's are over different questions and must not be compared with each other.",
+  "The router sends more questions to the stronger model when it can see that they are about a governed metric, which the raw schema does not show. Part of the lift could come from that, so each provider also has a comparison over the questions where both arms asked the same model.",
+  "The raw schema gets every readable table with column names and types, and no meaning of the codes. A model that answers \"I cannot tell which code means cancelled\" counts as no answer, which is the careful thing to do.",
+  "Standard service tier, prompt caching on, thinking effort low on the fast model and medium on the stronger one, at most 4,096 output tokens for each call. Hard limits over all runs: $1.00 for Anthropic, $0.50 for OpenAI.",
+  "Schema linking used the local ONNX models: BAAI/bge-small-en-v1.5 and the cross-encoder.",
+  "The questions and the reference SQL were written for this project, by the people who wrote the definitions. They are not an independent benchmark."
+ ]
+}

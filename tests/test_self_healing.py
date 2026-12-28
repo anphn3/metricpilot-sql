@@ -39,6 +39,11 @@ def number(run: QueryRun) -> Any:
     [
         ("SELECT COUNT(account_id) AS n FROM tbl_org_acct_mstr", "AST_VALIDATE", "account_id"),
         ("SELEC COUNT(*) FROM tbl_org_acct_mstr", "AST_VALIDATE", "SQL"),
+        (
+            "SELECT m FROM generate_series(DATE '2026-06-01', DATE '2026-11-01', INTERVAL '1 month') AS g(m)",
+            "AST_VALIDATE",
+            "Write the dates out",
+        ),
         ("SELECT acct_typ, COUNT(*) AS n FROM tbl_org_acct_mstr WHERE is_del = 0", "EXECUTE", "GROUP BY"),
         (
             "SELECT SUM(CAST(acct_nm AS INTEGER)) AS n FROM tbl_org_acct_mstr "

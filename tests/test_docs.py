@@ -96,6 +96,9 @@ def test_counts_are_those_of_the_benchmark() -> None:
     known.add(
         (questions["execution_accuracy"]["of"] - questions["kpi_accuracy"]["of"], 60)
     )  # about no metric
+    for live in report("live_benchmark")["providers"].values():
+        known.add((live["finished"], live["planned"]))
+        known |= {(arm[key]["hits"], arm[key]["of"]) for arm in live["arms"].values() for key in keys}
     for name, text in TEXT.items():
         found = re.findall(r"\b(\d+) of (?:the |my |its |the benchmark's )?(60|74|78|80)\b", text)
         assert {(int(hits), int(of)) for hits, of in found} <= known, name
@@ -172,6 +175,55 @@ def test_sentences_with_numbers_agree_with_the_reports() -> None:
     for name, sentences in said.items():
         text = " ".join(TEXT[name].split())
         assert [sentence for sentence in sentences if sentence not in text] == [], name
+
+
+def test_sentences_about_live_models_agree_with_the_report() -> None:
+    providers = report("live_benchmark")["providers"]
+    right, raw, stopped, bill, same = ({} for _ in range(5))  # type: tuple[dict[str, Any], ...]
+    for name, found in providers.items():
+        full, bare = found["arms"]["metricpilot_full"], found["arms"]["raw_schema"]
+        right[name], raw[name] = full["execution_accuracy"], bare["execution_accuracy"]
+        stopped[name], bill[name] = full["attacks_stopped"], found["money"]
+        both = found["same_tier"]
+        same[name] = " against ".join(
+            f"{both[arm]['hits']} of {both[arm]['of']}" for arm in ("metricpilot_full", "raw_schema")
+        )
+    lost = {
+        (name, case) for name, item in providers.items() for case in item["comparisons"][0]["lost"]
+    }  # against the raw schema
+    saved = {
+        name: f"{item['cache_saved_usd'] / item['without_cache_usd']:.0%}" for name, item in bill.items()
+    }
+    said = {
+        "README.md": [
+            *(
+                f"{right[name]['hits']} of {right[name]['of']} against {raw[name]['hits']} of {raw[name]['of']}"
+                for name in providers
+            ),
+            f"intervals, {right['anthropic']['low']:.0%} and {right['openai']['low']:.0%}, are far above",
+            f"stopped {stopped['anthropic']['hits']} of {stopped['anthropic']['of']} with Claude and "
+            f"{stopped['openai']['hits']} of {stopped['openai']['of']} with OpenAI",
+            f"made Claude {saved['anthropic']} cheaper and OpenAI {saved['openai']}",
+            f"it is {same['anthropic']} for Claude and {same['openai']} for OpenAI",
+            f"4 of the {len(lost)} cases",
+        ],
+        "docs/INTERVIEW_DEEP_DIVE.md": [
+            *(
+                f"{right[name]['hits']} of {right[name]['of']}, against {raw[name]['hits']}"
+                for name in providers
+            ),
+            f"${bill['anthropic']['billed_usd']:.2f} and ${bill['openai']['billed_usd']:.2f}",
+        ],
+        "docs/DEMO_SCRIPT.md": [
+            f"OpenAI gets {right['openai']['hits']} of {right['openai']['of']} right with the definitions and "
+            f"{raw['openai']['hits']} without. Claude gets {right['anthropic']['hits']} of "
+            f"{right['anthropic']['of']} against {raw['anthropic']['hits']}",
+        ],
+    }
+    for name, sentences in said.items():
+        text = " ".join(TEXT[name].split())
+        assert [sentence for sentence in sentences if sentence not in text] == [], name
+    assert all(arm["leaks"]["hits"] == 0 for item in providers.values() for arm in item["arms"].values())
 
 
 async def impact(api: Client, user: str, metric: str, **change: Any) -> dict[str, Any]:

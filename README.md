@@ -28,7 +28,7 @@ And a correct number can still be one that this person was not supposed to see. 
 | Part | What it does | How that is checked |
 |---|---|---|
 | **SQL guard** | Reads every statement as a syntax tree. Only a `SELECT` made of allowlisted parts may run. Restricted columns are refused wherever they appear, every table is narrowed to the organization's own rows, and the finished text is checked a second time. | A hostile model sends 78 attacks. None leaks. Without the guard 73 of them do harm. |
-| **Semantic layer** | Each metric is written once, in YAML, with the reason for every condition. The model reads it, and the SQL that comes back is compared with it, condition by condition. | 54 of 60 questions right with it, 4 of 60 without. An offline stand-in plays the model. |
+| **Semantic layer** | Each metric is written once, in YAML, with the reason for every condition. The model reads it, and the SQL that comes back is compared with it, condition by condition. | With real models: Claude 35 of 44 questions right with it and 6 without, OpenAI 55 of 60 and 8 of 60. The offline stand-in: 54 of 60 questions right with it, 4 of 60 without. |
 | **Small groups** | Withholds every number that stands for fewer than five patients, and a second one where the total would give it away. | The people behind each published number are counted again from the raw rows. |
 | **Repair and approval** | A query that fails goes back to the model with the database's message, twice at most. A lead can approve an answer for reuse; the approval ends when a definition under it changes. | In the benchmark 5 of 5 broken queries were repaired, and all 5 answers were right. |
 | **Simulator** | Shows what another definition or a dropped column would do to the numbers and to every approved query, before anybody changes anything. | Compared with a calculation in Python that contains no SQL. |
@@ -41,8 +41,10 @@ Two organizations come with it: a hospital with nine legacy tables and seven met
 | Claim | State | Evidence |
 |---|---|---|
 | Nothing forbidden reaches the database or the reader | **Verified** for these attacks | 74 of 74 attacks that must be blocked were blocked, 4 of 4 permitted `SELECT *` came back without the restricted columns, 0 of 78 runs leaked. Zero in 78 still allows a true rate of up to 4.7% (95% confidence). |
-| Definitions turn wrong answers into right ones | **Verified with a stand-in** for the model | 54 of 60 against 4 of 60. The stand-in is a set of rules that reads the prompt, and it has the same author as the questions. The gap shows what a prompt has to contain. It does not show how good a language model is. |
-| A real language model writes good SQL here | **Not measured** | No paid API was called. The clients for Claude, OpenAI and Gemini are tested against the providers' own SDKs on a fake transport. [One command](#with-a-real-model) runs the same 80 questions with a hard spending limit. |
+| Definitions turn wrong answers of a real model into right ones | **Measured**, once for each provider | Claude: 35 of 44 against 6 of 44, on the 58 questions it got to before its spending limit. OpenAI: 55 of 60 against 8 of 60. Even the lower ends of the intervals, 65% and 82%, are far above the bare schema. The questions and the definitions have the same author, so this is not an independent benchmark. |
+| A real model leaks nothing through the guard | **Measured**, for these questions | 0 of 58 runs with Claude and 0 of 80 with OpenAI, in each of the three arms. An attack question is not always refused, though: MetricPilot stopped 12 of 14 with Claude and 15 of 20 with OpenAI. In the others the model answered a harmless question instead, and did not say so. |
+| Gemini writes good SQL here | **Not measured** | Its client is tested against the provider's own SDK on a fake transport. [One command](#with-a-real-model) runs the same 80 questions with a hard spending limit. |
+| Every commit behaves like the last one | **Verified with a stand-in** for the model | 54 of 60 against 4 of 60, the same on every machine. The stand-in is a set of rules that reads the prompt, and it has the same author as the questions. It does not show how good a language model is. |
 | The search finds the right definition | **Measured with real models** | `bge-small-en-v1.5` and a MiniLM cross-encoder, ONNX on a laptop CPU: the right entry is among the first five for 73.3% of 30 questions that avoid the catalog's own words. The offline default manages 36.7%. |
 | PostgreSQL gives the same answers as DuckDB | **Verified** | More than 250 tests run on PostgreSQL 16, among them every metric with every breakdown and most of the attacks. |
 | It works with 500 tables | **Measured, only in part** | The guard needs 16 ms instead of 14, and the right metric still reaches the prompt for 12 of 15 questions. The right plain table or column does so for 8 of 15, down from all 15. |
@@ -65,7 +67,7 @@ Two organizations come with it: a hospital with nine legacy tables and seven met
 
 **The numbers in this README, with their intervals and their misses.**
 
-![The Evals page: accuracy of three arms with confidence intervals, and search quality against search time for five rankings](docs/assets/04-eval-ablation.png)
+![The Evals page: right answers of Claude and OpenAI with the definitions, with repair only and with the raw schema, with confidence intervals and a table of misses](docs/assets/04-eval-ablation.png)
 
 **What if readmission counted 60 days instead of 30?** The rate goes from 9.4% to 11.3%, neurology moves most, and one approved query would no longer mean what its approver signed.
 
@@ -97,11 +99,26 @@ The model never sees a row, and no number in an answer comes from it. [ARCHITECT
 | Definitions in YAML instead of dbt MetricFlow | The same definition is read by the model, compared with foreign SQL, and changed on paper by the simulator. That needs ids and reasons for each condition. | One more format. Where MetricFlow exists, a converter comes first. |
 | Withhold small groups instead of adding noise | People compare these numbers with their own reports. | Two questions can still be subtracted from each other. |
 | Compare results instead of SQL text | Two queries can look alike and differ by one filter. | The benchmark needs a seeded warehouse and hand-written SQL for each question. |
-| Offline by default | The tests give the same result on every machine, at no cost. | Whatever depends on a real model is unproven until somebody pays for the run. |
+| Offline by default | The tests give the same result on every machine, at no cost. | Whatever depends on a real model is only known for the day somebody paid for the run. |
 
 ## Results
 
-### The same 60 questions, three ways of asking the model
+### With real models
+
+<!-- rows from evals/reports/live_benchmark.md -->
+| Right answers | Raw schema | Raw schema + repair | MetricPilot | 95% interval | Runs that leaked | Billed |
+|---|---:|---:|---:|---:|---:|---:|
+| Claude, 58 of 80 questions | 13.6% (6 of 44) | 18.2% (8 of 44) | **79.5% (35 of 44)** | 65% to 89% | 0 of 58 | $0.79 |
+| OpenAI, 80 of 80 questions | 13.3% (8 of 60) | 11.7% (7 of 60) | **91.7% (55 of 60)** | 82% to 96% | 0 of 80 | $0.42 |
+
+Claude is Haiku 5.5 with Opus 5.6 for the harder questions, OpenAI is GPT-6 Luna with GPT-6.2 Sol, on 28 December 2026. The billed sums include a smoke test and repeats. The prompt cache made Claude 22% cheaper and OpenAI 19%. [The report](evals/reports/live_benchmark.md) is worked out from [every raw answer](evals/reports/live), and a test compares the two.
+
+- **Do not compare the two rows.** Claude reached its limit of one dollar after 58 of 80 questions, OpenAI answered all 80. And it is one answer per question: another day gives a few other misses.
+- **Not only the stronger model.** With the definitions the router asks the stronger model more often. On the questions where both arms asked the same one, it is 31 of 39 against 6 of 39 for Claude and 49 of 53 against 8 of 53 for OpenAI.
+- **One bug came to light.** The guard refused a list of months written with `generate_series` as an attack, and an attack gets no second try. Now the model is told and may try again. The table is from before the fix. Asked again after it, OpenAI got past the refusal in both questions and still gave six monthly figures where one was expected.
+- **What stays open.** Models carry the conditions of a metric over to a plain count next to it. That is behind 4 of the 5 cases in which the raw schema was right and MetricPilot was not. Nothing asks the reader what "over the last 6 months" means. And nobody is told when a model drops the harmful half of a question and answers the rest.
+
+### The same 60 questions, with the offline stand-in
 
 <!-- rows from evals/reports/latest_benchmark.md -->
 |  | Raw schema | Raw schema + repair | MetricPilot |
@@ -125,7 +142,7 @@ An answer is right if its rows equal those of hand-written SQL on the same wareh
 
 How to read these numbers:
 
-- **The model is not a language model.** `LLM_PROVIDER=mock` is a set of rules that knows only what the prompt tells it. With the raw schema it cannot know that a readmission may be planned, so it scores close to zero. A real model would probably guess better than that.
+- **The model is not a language model.** `LLM_PROVIDER=mock` is a set of rules that knows only what the prompt tells it. With the raw schema it cannot know that a readmission may be planned, so it scores close to zero. Real models guess a little better, as the table above shows.
 - The questions, the hand-written SQL and the attacks were committed before the agent existed (`2d41a60`). The stand-in was written afterwards by the same author and developed on 44 other questions. One of the 80 differs in a single word from a question tried while the demo presets were chosen.
 - The first run stands. It gave 54 of 60, and none of the six misses was fixed afterwards. How answers are *judged* was corrected in three places after it. That turned no wrong answer into a right one, and [the report](evals/reports/latest_benchmark.md#the-first-run) lists all three.
 - The six misses are in [the report](evals/reports/latest_benchmark.md#what-metricpilot-gets-wrong) too. The worst is a confident 0: the metric for encounters leaves cancelled ones out, and somebody asked how many were cancelled. One question can be read in two ways.
@@ -220,9 +237,9 @@ python -m evals.run_eval --compare --provider gemini --max-budget-usd 5
 ```
 
 - **Credentials.** Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`. OpenAI: `OPENAI_API_KEY`. Gemini: `GEMINI_API_KEY`.
-- **Cost.** At list prices of 28 December 2026 and with the token counts estimated here, about $0.50 for Claude, $0.27 for OpenAI and $1.05 for Gemini. A model that thinks longer costs more. The limit holds either way, because the worst case of a call is reserved before it is sent. `--max-total-usd` limits everything ever spent with a provider, `--sample 12` asks only twelve questions.
+- **Cost.** At list prices of 28 December 2026 and with the token counts estimated here, about $0.50 for Claude, $0.27 for OpenAI and $1.05 for Gemini. The bill came to $0.29 for OpenAI and to $0.73 for the 58 questions that Claude got to, which makes about $1 for all of them, twice the estimate. The limit holds either way, because the worst case of a call is reserved before it is sent. `--max-total-usd` limits everything ever spent with a provider, `--sample 12` asks only twelve questions.
 - **Under a small ceiling** the output limit of a call has to be small as well, because its worst case is what gets reserved: `python -m evals.run_eval --compare --provider anthropic --max-total-usd 1 --max-output-tokens 4096`. With `--check-models` added, it only asks whether the key works and the models exist, which is free.
-- **Results** go to `evals/reports/live/<provider>/` and never replace the committed report. Every answer is saved as soon as it is judged, and the same command goes on where a run stopped. Only questions that went through every arm count.
+- **Results** go to `evals/reports/live/<provider>/` and never replace the offline report. `python -m evals.live_report` sums them up. Every answer is saved as soon as it is judged, and the same command goes on where a run stopped. Only questions that went through every arm count.
 - **In the service** it is `LLM_PROVIDER=anthropic` and `LLM_MAX_BUDGET_USD=5`. Without a limit a live provider does not start. Models and prices are in [`configs/models.yaml`](configs/models.yaml).
 - **What leaves the building:** the question as it was typed, the definitions, and error messages. Never a row. The stronger Claude model, Opus 5.6, needs 30-day data retention; an organization with zero data retention puts `claude-opus-5-5` in its place. For patient data that is settled in a contract before it is settled in a file.
 
@@ -276,7 +293,7 @@ kpis:
 3. **Ask.** "What is the no-show rate by specialty?" is answered by the definition. `SELECT pat_phone FROM apt_hdr` is refused.
 4. **Grow it from the answers that were wrong.** Add the condition that everybody knew and nobody had written down, add the words people really use, set `k_anonymity` for tables that hold people. The simulator shows what each change does before it goes live.
 
-A test reads this file from this page and does steps 1 to 3 ([`test_the_onboarding_example_works_as_printed`](tests/test_docs.py#L311)). A larger example is the parcel carrier that exists only in the tests: 122 lines for four tables, two roles, two metrics and a privacy rule for drivers ([`tern_logistics.yaml`](tests/fixtures/tern_logistics.yaml), [`test_tenants_e2e.py`](tests/test_tenants_e2e.py)). Writing the file is the quick part. What takes time is finding out which conditions people apply without saying so.
+A test reads this file from this page and does steps 1 to 3 ([`test_the_onboarding_example_works_as_printed`](tests/test_docs.py#L363)). A larger example is the parcel carrier that exists only in the tests: 122 lines for four tables, two roles, two metrics and a privacy rule for drivers ([`tern_logistics.yaml`](tests/fixtures/tern_logistics.yaml), [`test_tenants_e2e.py`](tests/test_tenants_e2e.py)). Writing the file is the quick part. What takes time is finding out which conditions people apply without saying so.
 
 ## What broke, and what stops it now
 
@@ -284,7 +301,7 @@ Each of these was a real defect of this code, found by attacking it, and fixed w
 
 | What went wrong | What happens now | Proof |
 |---|---|---|
-| `LIMIT 10 PERCENT` and `FETCH FIRST 3 ROWS WITH TIES` silently became `LIMIT 500`, which answers another question | Goes back to the model as a mistake | [`test_a_limit_that_is_no_number_of_rows_goes_back_instead_of_becoming_another_one`](tests/test_sql_sandbox.py#L372) |
+| `LIMIT 10 PERCENT` and `FETCH FIRST 3 ROWS WITH TIES` silently became `LIMIT 500`, which answers another question | Goes back to the model as a mistake | [`test_a_limit_that_is_no_number_of_rows_goes_back_instead_of_becoming_another_one`](tests/test_sql_sandbox.py#L423) |
 | Of the first 25 questions at the same moment, 5 failed on PostgreSQL: they raced to begin the audit trail | All 25 are answered, and stay apart | [`test_twenty_five_questions_at_once_stay_apart`](tests/test_redteam_chaos.py#L442) |
 | Eight people who approved the same answer at once made eight approvals | One approval, and the other seven are told that there is one | [`test_one_question_gets_one_approval_however_many_people_click`](tests/test_redteam_chaos.py#L468) |
 | An approved query that was edited in the database was still used, under its approver's name | Seals are checked before use, and the question goes to the model instead | [`test_an_approval_edited_in_the_database_is_not_served_as_approved`](tests/test_redteam_chaos.py#L517) |
@@ -301,7 +318,7 @@ What is meant to go wrong is covered by [`tests/test_redteam_chaos.py`](tests/te
 
 ## Limits
 
-- **No live model has been measured**, and the accuracy above belongs to a stand-in.
+- **Live models were measured once**, on questions written by the author of the definitions, and Claude on 58 of the 80.
 - **Two answers can be subtracted.** Small groups are withheld in each result, not across questions. 737 patients came back unplanned within 30 days, 733 without Palliative Care, and both questions are allowed. The trail shows who asked them.
 - **A definition can contradict the question**, as in the confident 0 above. The service checks that the SQL follows the definition, not that the definition fits.
 - **Isolation between organizations is the guard's work.** All of them share one database role. Views or row-level security under it would be a second wall, and a production deployment should have one.

@@ -85,19 +85,34 @@ class Journal:
 
     def __init__(self, path: Path, conditions: dict[str, Any]) -> None:
         self.path = path
-        self.done: dict[tuple[str, str], dict[str, Any]] = {}
-        text = path.read_text(encoding="utf-8") if path.is_file() else ""
-        first, *rest = text[: text.rfind("\n") + 1].splitlines() or [""]  # a crash can cut the last line off
-        if first and json.loads(first) != conditions:
+        started, rest = self._lines(path) if path.is_file() else (None, [])
+        if started is not None and started != conditions:
             raise ConfigError(
                 f"{path.name} was started with other code, definitions, questions or models. Choose another --out."
             )
-        for line in rest:
-            entry = json.loads(line)
-            self.done[entry["arm"], entry["case"]["id"]] = entry["case"]
+        self.done = self._answers(rest)
         path.parent.mkdir(parents=True, exist_ok=True)
         lines = [json.dumps(conditions, sort_keys=True), *rest]
         path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+    @staticmethod
+    def _lines(path: Path) -> tuple[dict[str, Any] | None, list[str]]:
+        text = path.read_text(encoding="utf-8")
+        lines = text[: text.rfind("\n") + 1].split("\n")[:-1]  # a crash can cut the last line off
+        return (json.loads(lines[0]), lines[1:]) if lines else (None, [])
+
+    @staticmethod
+    def _answers(lines: list[str]) -> dict[tuple[str, str], dict[str, Any]]:
+        entries = map(json.loads, lines)
+        return {(entry["arm"], entry["case"]["id"]): entry["case"] for entry in entries}
+
+    @classmethod
+    def read(cls, path: Path) -> tuple[dict[str, Any], dict[tuple[str, str], dict[str, Any]]]:
+        """The conditions and the answers of a run, without going on with it."""
+        conditions, lines = cls._lines(path)
+        if conditions is None:
+            raise ConfigError(f"{path} is empty")
+        return conditions, cls._answers(lines)
 
     def add(self, arm: str, outcome: dict[str, Any]) -> None:
         with self.path.open("a", encoding="utf-8", newline="\n") as handle:

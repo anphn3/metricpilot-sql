@@ -67,7 +67,11 @@ Click **Simulator**. Choose **30-day unplanned readmission rate** and move **Rea
 
 Click **Evals**.
 
-> "Eighty questions with hand-written answers, fixed before the agent existed. With the definitions it gets 54 of 60 right, with the bare schema 4. Read that carefully: an offline stand-in plays the model, so this measures the rules around a model and not a model. What is measured with real models is the search on the right: 73 percent of the time the right definition is among the first five, on a laptop processor. The six it got wrong are at the bottom of the page."
+> "Eighty questions with hand-written answers, fixed before the agent existed. OpenAI gets 55 of 60 right with the definitions and 8 without. Claude gets 35 of 44 against 6; it ran into its limit of one dollar, so do not compare the two. Every miss is on the page, and so is what I learned from them."
+
+Scroll to **The offline stand-in**.
+
+> "What you clicked through just now ran on this one, a set of rules instead of a model: 54 of 60 right, with the bare schema 4. It repeats exactly, so every commit is tested with it. On the right is the search: 73 percent of the time the right definition is among the first five, on a laptop processor."
 
 ## 2:50 Close
 
@@ -77,7 +81,7 @@ Click **Evals**.
 
 | Question | Answer |
 |---|---|
-| "Which model is this?" | None. A set of rules that reads the prompt, so that the demo and the tests are free and repeatable. Claude, OpenAI and Gemini are one setting away, tested against their SDKs, and have not been measured. A full run costs between about $0.30 and $1, with a hard limit. |
+| "Which model is this?" | None. A set of rules that reads the prompt, so that the demo and the tests are free and repeatable. Claude, OpenAI and Gemini are one setting away. The first two are measured, on the page you just saw. A full run costs between about $0.30 and $1, with a hard limit. |
 | "What if the model is better than your rules?" | Then it repairs less often, and nothing else changes. The guard, the definitions and the small groups do not depend on it. |
 | "Can I get at Palliative Care with two questions?" | Sometimes, by subtraction, yes. Numbers are withheld in each answer, not across answers. The trail shows that you tried. Closing that takes a query budget or noise, and a hospital has to decide which one it can live with. |
 | "Does it work on our database?" | On PostgreSQL 16, yes: the tests run there. Every table needs a column that says whose row it is, or a view that adds one. Another engine needs its own run of the parity tests. |

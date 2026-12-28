@@ -4,7 +4,7 @@
  *
  *   MOCK_LLM_LATENCY_SCALE=0.35 DATABASE_URL=sqlite+aiosqlite:///./data/assets.db make api    (a new, empty file)
  *   cd web && npm run build && npm start
- *   cd web && npm run assets            (or: npm run assets shots, npm run assets video)
+ *   cd web && npm run assets            (or: npm run assets shots, npm run assets video, npm run assets 04)
  *   python -m scripts.preview_gif       (a few moments of the new recording, for the README)
  */
 import { execFile } from "node:child_process";
@@ -61,6 +61,8 @@ async function retire() {
 
 // -- pictures -----------------------------------------------------------------------------------------------------------------
 
+const EVALS = ["04-eval-ablation", LINH, "/evals"];
+
 async function shots(browser) {
   const take = async ([name, person, path]) => {
     const context = await browser.newContext({ viewport: SIZE, deviceScaleFactor: 2 });
@@ -73,6 +75,7 @@ async function shots(browser) {
     await page.screenshot({ path: file(`${name}.png`) });
     await context.close();
   };
+  if (wanted.startsWith("04")) return take(EVALS); // the reports are files: no question has to be asked first
   await retire();
   const [answer, repaired] = await Promise.all([ask(MARCUS, READMISSIONS), ask(LINH, REPAIRED)]);
   await Promise.all(
@@ -80,7 +83,7 @@ async function shots(browser) {
       ["01-ask-copilot", MARCUS, `/copilot?run=${answer.id}`],
       ["02-semantic-catalog", LINH, "/catalog?view=tables&table=his_pat_mstr"],
       ["03-trace-self-heal", LINH, `/traces/${repaired.id}`],
-      ["04-eval-ablation", LINH, "/evals"],
+      EVALS,
     ].map(take),
   );
   await approve(); // the simulator says what a changed definition would do to an approved query
@@ -256,7 +259,9 @@ async function video(browser) {
 
   // how good it is, and how that was measured
   await click(page.getByRole("link", { name: "Evals" }));
-  await page.getByText(/more right/).waitFor();
+  const standIn = page.getByRole("heading", { name: "The offline stand-in" });
+  await standIn.evaluate((heading) => heading.scrollIntoView({ behavior: "smooth" }));
+  await wait(900);
   await say("With MetricPilot the stand-in is right on 54 of 60 questions; on the raw schema, on 4.");
   await point(page.getByText("90.0%"), { x: 1.2 });
   await say("Real ONNX models find the right definition among the first five 73% of the time.");
@@ -286,7 +291,7 @@ const wanted = process.argv[2] ?? "all";
 await mkdir(file(""), { recursive: true });
 const browser = await chromium.launch();
 try {
-  if (wanted !== "shots") await video(browser); // first, while nobody has asked anything yet
+  if (["all", "video"].includes(wanted)) await video(browser); // first, while nobody has asked anything yet
   if (wanted !== "video") await shots(browser);
 } finally {
   await browser.close();

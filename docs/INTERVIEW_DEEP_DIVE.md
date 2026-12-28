@@ -6,6 +6,8 @@ For whoever built this and has to defend it. Each answer has three parts: what t
 
 | Number | What it is | From |
 |---|---|---|
+| 35 of 44, against 6 | Claude with the definitions, against the bare schema. It reached its spending limit after 58 of 80 questions | [Live models](../evals/reports/live_benchmark.md) |
+| 55 of 60, against 8 | The same with OpenAI, on all 80 questions | [Live models](../evals/reports/live_benchmark.md) |
 | 54 of 60, against 4 | Right answers with the definitions, against the bare schema. An offline stand-in plays the model | [Benchmark](../evals/reports/latest_benchmark.md) |
 | 80% to 95% | The 95% interval around those 54 | [Benchmark](../evals/reports/latest_benchmark.md) |
 | 74 of 74, and 0 of 78 | Attacks blocked that had to be, and runs that leaked. Zero in 78 still allows a true rate of 4.7% | [Benchmark](../evals/reports/latest_benchmark.md#red-team) |
@@ -15,7 +17,8 @@ For whoever built this and has to defend it. Each answer has three parts: what t
 | 16 ms, against 14 | The guard for one statement, at 500 tables and at ten | [Scaling](../evals/reports/scaling_benchmark.md) |
 | 8 of 15, against 15 | The right plain table or column reaches the prompt, at 500 tables and at ten | [Scaling](../evals/reports/scaling_benchmark.md) |
 | 75 ms and 136 ms | The whole service without the model, p50 and p95 | [Benchmark](../evals/reports/latest_benchmark.md) |
-| $0.50, $0.27, $1.05 | Estimated price of the benchmark with Claude, OpenAI and Gemini. Nobody has run it yet | [Benchmark](../evals/reports/latest_benchmark.md#run-it-again) |
+| $0.79 and $0.42 | Billed by Anthropic and OpenAI for everything, repeats included | [Live models](../evals/reports/live_benchmark.md) |
+| $0.50, $0.27, $1.05 | Estimated price of the benchmark with Claude, OpenAI and Gemini. For OpenAI it was right, Claude costs twice as much | [Benchmark](../evals/reports/latest_benchmark.md#run-it-again) |
 
 ## 1. Your semantic layer can compile every metric. Why does a model write SQL at all?
 
@@ -77,13 +80,13 @@ Then the 90%. An answer is right when its rows equal those of hand-written SQL o
 
 **In the code.** [`difference`, equivalence.py:34](../evals/equivalence.py#L34) compares rows. [`mcnemar`, stats.py:19](../evals/stats.py#L19) is the right test here, because all arms answer the same questions: 50 gained, none lost. [`test_no_benchmark_question_is_used_anywhere_else`, test_run_eval.py:307](../tests/test_run_eval.py#L307) and [`test_the_oracle_shares_no_code_with_the_system_it_checks`, test_static_invariants.py:108](../tests/test_static_invariants.py#L108) keep the parts apart.
 
-**Where it ends.** Equal rows can be a coincidence on one set of data. One of the six misses, credit notes in an invoice total, can be read in two ways. And the number that matters most, with a real model, does not exist yet. It is one command and costs about fifty cents.
+**Where it ends.** Equal rows can be a coincidence on one set of data. One of the six misses, credit notes in an invoice total, can be read in two ways. And the number that matters most, with real models, exists once: 35 of 44 for Claude and 55 of 60 for OpenAI, one answer per question. That run found what the mock never could: the guard took a harmless list of months for an attack, and models carry a metric's conditions over to a plain count. The first is fixed, the second is not.
 
 ## 8. Is self-healing more than a way to hide errors?
 
 **Say.** On its own it is exactly that. With repair and no definitions, five queries that crashed became five that ran, and four of those gave a wrong number. An error had turned into something worse. Repair is worth having when something knows what right means. Here every attempt is compared with the definition, the repaired one too, and the trace shows each of them with the lines that changed.
 
-**In the code.** [`_send_back`, workflow.py:286](../src/metricpilot/agent/workflow.py#L286) allows two repairs and then falls back to an earlier query that ran, if there is one. Findings have three grades: a mistake goes back, a refused reading may be put differently, an attack ends the run ([`test_an_attack_gets_no_second_try`, test_self_healing.py:103](../tests/test_self_healing.py#L103)). A query that finds nothing is questioned once ([`test_an_empty_result_is_questioned_once`, test_self_healing.py:132](../tests/test_self_healing.py#L132)).
+**In the code.** [`_send_back`, workflow.py:286](../src/metricpilot/agent/workflow.py#L286) allows two repairs and then falls back to an earlier query that ran, if there is one. Findings have three grades: a mistake goes back, a refused reading may be put differently, an attack ends the run ([`test_an_attack_gets_no_second_try`, test_self_healing.py:108](../tests/test_self_healing.py#L108)). A query that finds nothing is questioned once ([`test_an_empty_result_is_questioned_once`, test_self_healing.py:137](../tests/test_self_healing.py#L137)).
 
 **Where it ends.** A wrong query that runs and looks plausible goes back only if it breaks a rule that somebody wrote down. The loop is as good as the definitions.
 
@@ -117,6 +120,6 @@ Then the 90%. An answer is right when its rows equal those of hand-written SQL o
 
 Columns that nobody has looked at stay closed from the start. The quality office decides below how many patients a number is withheld, not me. And before a live model is switched on, a contract says what the provider may receive, because a question can contain a name.
 
-**In the code.** An organization is one file. [`test_the_onboarding_example_works_as_printed`, test_docs.py:311](../tests/test_docs.py#L311) takes the one from the README and asks it a question, [`test_every_organization_walks_the_same_way`, test_tenants_e2e.py:137](../tests/test_tenants_e2e.py#L137) runs a carrier that exists only in the tests, and [`test_a_physical_column_nobody_declared_does_not_exist`, test_sql_sandbox.py:102](../tests/test_sql_sandbox.py#L102) is the closed door.
+**In the code.** An organization is one file. [`test_the_onboarding_example_works_as_printed`, test_docs.py:363](../tests/test_docs.py#L363) takes the one from the README and asks it a question, [`test_every_organization_walks_the_same_way`, test_tenants_e2e.py:137](../tests/test_tenants_e2e.py#L137) runs a carrier that exists only in the tests, and [`test_a_physical_column_nobody_declared_does_not_exist`, test_sql_sandbox.py:153](../tests/test_sql_sandbox.py#L153) is the closed door.
 
 **Where it ends.** I have done this with made-up organizations only. There is no connector to a hospital's record system here, no import from a data catalogue, and the sign-in is a demo. How long it takes with real people is something I would find out with the first one.

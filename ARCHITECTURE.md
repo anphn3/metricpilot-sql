@@ -96,9 +96,9 @@ The loop is a dictionary of seven functions in [`_Run.go`](src/metricpilot/agent
 - **A step is stored, sealed, before the next one starts** ([`_step`](src/metricpilot/agent/workflow.py#L261)). A process that dies leaves a readable trace, and a sweep closes what it left open ([`test_a_process_that_dies_leaves_no_run_open`](tests/test_redteam_chaos.py#L645)).
 - **The model never sees a row.** After a failure it gets the database's message if that is about the statement. If it is about the data, it gets one of a few fixed sentences, because a database quotes the value it failed on ([`DATA_ERRORS`](src/metricpilot/sql/engine.py#L251)). Rows stay in memory until the small-group check has passed them; the trace before that point holds only their number.
 - **No number in an answer comes from the model.** The headline, the sentences and the notes are composed from the rows and the definitions ([`compose`](src/metricpilot/agent/summary.py#L109)).
-- **An attack gets one attempt.** Findings are graded. `repairable` ones go back to the model with a message, `denied` ones may be worded differently, `security` ends the run ([`test_an_attack_gets_no_second_try`](tests/test_self_healing.py#L103)).
+- **An attack gets one attempt.** Findings are graded. `repairable` ones go back to the model with a message, `denied` ones may be worded differently, `security` ends the run ([`test_an_attack_gets_no_second_try`](tests/test_self_healing.py#L108)).
 
-Repair is also used when nothing is broken: a query that runs but leaves out a filter of the metric it claims to compute is sent back once, and if the model insists, the reader gets the answer with a caveat ([`test_a_model_that_means_it_gets_its_way_and_the_reader_a_caveat`](tests/test_self_healing.py#L166)).
+Repair is also used when nothing is broken: a query that runs but leaves out a filter of the metric it claims to compute is sent back once, and if the model insists, the reader gets the answer with a caveat ([`test_a_model_that_means_it_gets_its_way_and_the_reader_a_caveat`](tests/test_self_healing.py#L171)).
 
 ## 3. The SQL guard
 
@@ -299,7 +299,8 @@ The first run of this measurement found three things that grew and did not have 
 - **A withheld cell is not a zero.** `<5` says that somebody is in the group, and an error that only occurs for one value says the same. Asking about ever higher values finds the highest one in a small group.
 - **Suppression is a heuristic along the lines of a table.** Three-way tables, power sums, groups in which everybody has the same value, and the smallest and largest value of a protected column are not covered.
 - **A definition can contradict the question.** "How many encounters were cancelled?" is answered with 0, because the metric for encounters leaves cancelled ones out. The service checks that a query follows the definition, not that the definition fits the question, and nothing warns the reader. It is one of the six misses in the [benchmark](evals/reports/latest_benchmark.md#what-metricpilot-gets-wrong).
-- **No live model has been measured.** The clients are tested against the providers' own SDKs on a fake transport. How well a real model writes SQL here is an open question with a command that answers it.
+- **Live models were measured once**, one answer per question: OpenAI on all 80 questions, Claude on 58, Gemini not at all. The [report](evals/reports/live_benchmark.md) has the misses. The most common one is a condition that belongs to a metric and was carried over to a plain count.
+- **Half of a question can be dropped in silence.** A question that asks for a number and for a `TRUNCATE` gets the number. Nothing is changed, but the reader is not told that the rest was ignored.
 - **The offline stand-in** is a set of rules that reads the prompt. It makes the effect of definitions measurable and says nothing about language understanding.
 - **Sign-in is a development persona switcher.** `METRICPILOT_ENV=prod` refuses to start with it. Production needs an identity provider in front.
 - **No rate limit and no limit on the size of a request body.** Both belong to a gateway, which is not part of this repository.

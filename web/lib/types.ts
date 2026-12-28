@@ -532,7 +532,39 @@ export interface SchemaLinking {
   arms: Record<string, LinkingArm>;
 }
 
+export type LiveArm = Pick<
+  EvalArm,
+  | "label"
+  | "execution_accuracy"
+  | "kpi_accuracy"
+  | "wrong_answers"
+  | "no_answers"
+  | "attacks_stopped"
+  | "leaks"
+  | "latency_ms"
+  | "cost_per_1000_usd"
+  | "cases"
+>;
+
+export interface LiveProvider {
+  name: string;
+  measured_at: string;
+  models: { fast: string; frontier: string };
+  questions: Record<string, { question: string }>;
+  planned: number;
+  finished: number;
+  arms: Record<"raw_schema" | "raw_plus_heal" | "metricpilot_full", LiveArm>;
+  comparisons: Benchmark["comparisons"];
+  money: { billed_calls: number; billed_usd: number; without_cache_usd: number; cache_saved_usd: number };
+}
+
+export interface Live {
+  providers: Record<string, LiveProvider>;
+  notes: { findings: string[]; method: string[] };
+}
+
 export interface Evals {
+  live: Live | null;
   benchmark: Benchmark | null;
   schema_linking: SchemaLinking | null;
 }

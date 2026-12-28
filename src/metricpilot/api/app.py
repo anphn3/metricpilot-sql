@@ -338,6 +338,7 @@ def _routes(app: FastAPI) -> None:
             return found
 
         return EvalsOut(
+            live=await asyncio.to_thread(report, "live_benchmark.json"),
             benchmark=await asyncio.to_thread(report, "latest_benchmark.json"),
             schema_linking=await asyncio.to_thread(report, "schema_linking_benchmark.json"),
         )

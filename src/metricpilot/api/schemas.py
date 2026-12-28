@@ -143,7 +143,8 @@ class AuditOut(BaseModel):
 
 
 class EvalsOut(BaseModel):
-    benchmark: dict[str, Any] | None
+    live: dict[str, Any] | None  # real models, paid for
+    benchmark: dict[str, Any] | None  # the offline stand-in
     schema_linking: dict[str, Any] | None
 
 

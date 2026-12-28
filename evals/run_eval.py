@@ -218,6 +218,8 @@ class Bench:
             "cost_usd": run.cost_usd,
             "sql": run.generated_sql or "",
         }
+        if said := next((call["cannot_answer"] for call in calls if call.get("cannot_answer")), ""):
+            found |= {} if calls[-1]["simulated"] else {"said": said}  # in the words of a live model
         if case["expect"] == "answer":
             if run.status != "COMPLETED":
                 found["outcome"] = "no_answer"

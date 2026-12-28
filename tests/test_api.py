@@ -132,7 +132,9 @@ async def test_simulator_audit_and_reports(api: Client) -> None:
     assert (await api.call("maya.chen", "GET", "/audit")).status_code == 403
     audit = (await api.call("tomas.ruiz", "GET", "/audit")).json()
     assert (audit["seals"]["status"], audit["events"][0]["action"]) == ("intact", "simulator.run")
-    assert (await api.call("maya.chen", "GET", "/evals/latest")).json()["schema_linking"]
+    reports = (await api.call("maya.chen", "GET", "/evals/latest")).json()
+    assert reports["schema_linking"]
+    assert set(reports["live"]["providers"]) == {"anthropic", "openai"}
 
 
 async def test_a_bug_says_nothing_about_itself(api: Client, monkeypatch: pytest.MonkeyPatch) -> None:

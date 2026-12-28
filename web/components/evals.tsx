@@ -6,19 +6,27 @@ import { duration, money, percent, period, plural } from "@/lib/format";
 import type { Benchmark, Evals as Reports, EvalArm, SchemaLinking, Share } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { Bars, Intervals, Tradeoff } from "./charts";
+import { LiveModels } from "./live-evals";
 import { Empty, Failure, Loading } from "./states";
 
 export function Evals() {
   const reports = useApi<Reports>("/api/v1/evals/latest");
   if (reports.error) return <Failure what="The reports did not load" error={reports.error} retry={reports.reload} />;
   if (!reports.data) return <Loading what="the reports" rows={10} />;
-  const { benchmark, schema_linking: linking } = reports.data;
+  const { live, benchmark, schema_linking: linking } = reports.data;
   return (
     <div className="grid gap-10">
       <header className="flex flex-wrap items-baseline gap-x-6 gap-y-1 border-b border-line pb-4">
         <h1 className="text-xl">Evaluation</h1>
-        {benchmark && <Conditions of={benchmark} />}
+        <p className="text-soft">The same questions, asked with and without the semantic layer.</p>
       </header>
+      {live && <LiveModels of={live} />}
+      {benchmark && (
+        <header className={live ? "border-t border-line pt-8" : ""}>
+          <h2 className="text-lg">{benchmark.model.simulated ? "The offline stand-in" : "The latest run"}</h2>
+          <Conditions of={benchmark} />
+        </header>
+      )}
       <div className="grid gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         {benchmark ? <Ablation of={benchmark} /> : <Empty>There is no benchmark yet. Run make eval-compare.</Empty>}
         {linking ? <Linking of={linking} /> : <Empty>Schema linking was not measured yet. Run make eval-linking.</Empty>}
@@ -272,19 +280,15 @@ function Misses({ of: { arms, questions } }: { of: Benchmark }) {
 }
 
 function Notes({ of: benchmark, linking }: { of: Benchmark; linking: SchemaLinking | null }) {
-  const { machine, first_run: first, live_estimate_usd: live } = benchmark;
+  const { machine, first_run: first } = benchmark;
   return (
     <section className="border-t border-line pt-8">
       <Heading title="Before you quote these numbers" />
       <ul className="grid max-w-3xl gap-2">
         {benchmark.model.simulated && (
           <li>
-            The stand-in follows fixed rules. How far a real model gets with the raw schema alone is not measured here, and the low numbers of the two raw
-            setups say little about it. A run with live models costs about{" "}
-            {Object.entries(live)
-              .map(([provider, usd]) => `${money(usd)} (${provider})`)
-              .join(", ")}
-            .
+            The stand-in follows fixed rules. Its numbers repeat exactly and test the service on every commit, but they say little about real models, which
+            were measured apart.
           </li>
         )}
         {first.notes.map((note) => (

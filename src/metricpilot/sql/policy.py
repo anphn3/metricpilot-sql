@@ -178,7 +178,9 @@ def _check_shape(node: exp.Expr) -> Violation | None:
         return repairable("unsupported_type", f"Casting to {node.sql('postgres')} is not supported.")
     if isinstance(node, exp.TableAlias) and node.args.get("columns"):
         # `t AS x(a, b, c)` renames columns by position, so a restricted column could be read under another name.
-        return security(
+        # Behind a list of constants there is no column to hide: refused all the same, but the model may try again.
+        report = repairable if node.parent is not None and _reads_nothing(node.parent) else security
+        return report(
             "positional_alias", "Column lists after a table alias are not allowed; select columns by name."
         )
     if isinstance(node, exp.Select) and (extra := _filled(node) - _SELECT_PARTS):
@@ -230,6 +232,24 @@ def _filled(node: exp.Expr) -> set[str]:
     return {key for key, value in node.args.items() if value}
 
 
+def _reads_nothing(source: exp.Expr) -> bool:
+    """Constants or a function call: no table and no column anywhere in it."""
+    return not any(
+        isinstance(node, exp.Column | exp.Star | exp.Dot)
+        or (isinstance(node, exp.Table) and not isinstance(node.this, exp.Func))
+        for node in source.walk()
+    )
+
+
+def _lists_dates(series: exp.Expr) -> bool:
+    """A series whose step is an interval is how people write a list of months: refused all the same, but a mistake
+    and no attack. A series of numbers has no such use here, and is the classic way to keep a server busy."""
+    step = series.args.get("step")
+    return isinstance(step, exp.Interval) or (
+        isinstance(step, exp.Cast) and step.to.this == exp.DType.INTERVAL
+    )
+
+
 def _refuse(node: exp.Expr) -> Violation:
     if isinstance(node, _MUTATIONS):
         inside = node.find_ancestor(exp.CTE) is not None
@@ -255,6 +275,13 @@ def _refuse(node: exp.Expr) -> Violation:
         return repairable("placeholder", "Write literal values; the query has no parameters.")
     if isinstance(node, exp.Func):
         name = (node.name if isinstance(node, exp.Anonymous) else node.sql_name()).lower()
+        name = name.removeprefix("exploding_")  # the parser's word for a function that returns rows
+        if isinstance(node, exp.GenerateSeries | exp.ExplodingGenerateSeries) and _lists_dates(node):
+            return repairable(
+                "unsupported_function",
+                f"{name}() is not available. Write the dates out, for example in an IN list, or group by DATE_TRUNC.",
+                name,
+            )
         if isinstance(node, exp.Unnest | exp.GenerateSeries) or name.startswith(_DANGEROUS_PREFIXES):
             return security("dangerous_function", f"{name}() is not allowed.", name)
         return repairable(
