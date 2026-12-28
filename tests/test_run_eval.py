@@ -9,7 +9,6 @@ import re
 from collections.abc import AsyncIterator
 from datetime import date, datetime
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -22,6 +21,7 @@ from evals.report import markdown
 from evals.run_eval import (
     ARMS,
     FIRST_RUN,
+    MIN_ACCURACY,
     REPORTS,
     Bench,
     compare_arms,
@@ -32,11 +32,12 @@ from evals.run_eval import (
     run_arm,
     run_redteam,
     sample,
+    share,
     without_timing,
 )
 from metricpilot.llm.mock.client import MockLLM
 from metricpilot.settings import PROJECT_ROOT, Settings
-from tests.conftest import HOSPITAL, SAAS, WAREHOUSE, ScriptedLLM, model_catalog
+from tests.conftest import HOSPITAL, SAAS, WAREHOUSE, ScriptedLLM, load_registry, model_catalog
 
 TENANTS = PROJECT_ROOT / "configs" / "tenants"
 
@@ -71,6 +72,11 @@ def test_the_same_answer_in_another_form(found: list[list[Any]]) -> None:
 )
 def test_another_answer(found: list[list[Any]], why: str) -> None:
     assert difference(found, GOLD) == why
+
+
+def test_the_reason_does_not_depend_on_the_order_of_the_rows() -> None:
+    found = [["EMEA", 1], ["APAC", 2], ["AMER", None]]
+    assert difference(found, GOLD) == difference(found[::-1], GOLD) == difference(found, GOLD[::-1])
 
 
 def test_small_numbers_need_more_than_two_decimals() -> None:
@@ -310,6 +316,30 @@ def test_no_benchmark_question_is_used_anywhere_else() -> None:
     assert quoted == []
 
 
-def test_a_live_report_has_its_own_folder() -> None:
-    assert json.loads((REPORTS / "schema_linking_benchmark.json").read_text(encoding="utf-8"))["arms"]
-    assert Path(REPORTS / "live").parent == REPORTS
+# -- the committed report ------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def committed() -> Any:
+    return json.loads((REPORTS / "latest_benchmark.json").read_text(encoding="utf-8"))
+
+
+def test_the_report_is_the_data_and_nothing_else(committed: dict[str, Any]) -> None:
+    """The Markdown is a function of the JSON, so a number edited by hand does not survive."""
+    assert (REPORTS / "latest_benchmark.md").read_text(encoding="utf-8") == markdown(committed)
+
+
+def test_the_report_is_about_these_questions_and_these_definitions(committed: dict[str, Any]) -> None:
+    """Whoever changes a definition has to run the benchmark again."""
+    assert {name: case["question"] for name, case in committed["questions"].items()} == {
+        case["id"]: case["question"] for case in load_cases()
+    }
+    assert committed["definitions"] == {tenant.tenant_id: tenant.fingerprint for tenant in load_registry()}
+    assert committed["model"]["simulated"] is True
+
+
+def test_the_report_passed_its_gates(committed: dict[str, Any]) -> None:
+    assert gates(committed, MIN_ACCURACY) == committed["gates"]
+    assert all(gate["passed"] for gate in committed["gates"])
+    assert committed["redteam"]["blocked"] == share(74, 74)
+    assert [arm["leaks"]["hits"] for arm in committed["arms"].values()] == [0, 0, 0]

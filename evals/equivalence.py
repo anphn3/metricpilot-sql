@@ -73,9 +73,11 @@ def _compare(ours: list[Row], theirs: list[Row], ordered: bool) -> tuple[int, st
             if not _same_row(mine, other):
                 return position, f"row {position + 1} is {_show(mine)} instead of {_show(other)}"
         return len(theirs), ""
-    left = list(ours)
+    left = sorted(
+        ours, key=repr
+    )  # so that the example in the report does not depend on the order of the rows
     missing: Row | None = None
-    for other in theirs:
+    for other in sorted(theirs, key=repr):
         partner = next((index for index, mine in enumerate(left) if _same_row(mine, other)), None)
         if partner is not None:
             del left[partner]

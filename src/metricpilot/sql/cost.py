@@ -72,7 +72,8 @@ def _unconnected(resolved: ResolvedQuery, scope: Scope) -> set[str]:
         join.args["on"] for join in scope.expression.args.get("joins") or [] if join.args.get("on")
     ]
 
-    groups = {name: {name} for name in nodes}
+    # In the order of the FROM clause, so that of two equally large groups the first one is kept, every time.
+    groups = {name: {name} for name in (*scope.selected_sources, _OUTER) if name in nodes}
     for condition in conditions:
         for part in conjuncts(condition):
             if not isinstance(part, exp.EQ):

@@ -385,6 +385,18 @@ def test_queries_that_multiply_rows_are_refused(sql: str, code: str) -> None:
     assert verdict.status == ("allowed" if code == "allowed" else "blocked")
 
 
+@pytest.mark.parametrize("names", ["abc", "cba", "xyz", "pqr", "kmn", "stu"])
+def test_the_refusal_names_the_same_tables_every_time(names: str) -> None:
+    """Three loose tables are a tie. Broken by the order of a set, the message would change from process to process."""
+    one, two, three = names
+    verdict = check(
+        "maya.chen",
+        f"SELECT COUNT(*) FROM tbl_inv_ledg AS {one}, tbl_usg_dly_agg AS {two}, tbl_plan_cat AS {three}",
+    )
+    first, second = sorted((two, three))
+    assert verdict.violations[0].message.startswith(f"Nothing links {first} and {second} to the other tables")
+
+
 def test_one_row_relations_may_be_cross_joined() -> None:
     sql = """SELECT a.n * 1.0 / b.n AS share FROM (SELECT COUNT(*) AS n FROM tbl_inv_ledg WHERE inv_typ = 'CRN') AS a
              CROSS JOIN (SELECT COUNT(*) AS n FROM tbl_inv_ledg) AS b"""
