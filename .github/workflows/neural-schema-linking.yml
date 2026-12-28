@@ -1,0 +1,77 @@
+name: neural-schema-linking
+
+# The real models on a CPU: BAAI/bge-small-en-v1.5 and Xenova/ms-marco-MiniLM-L-6-v2 through ONNX Runtime. A workflow of
+# its own because it downloads about 150 MB of weights, which most changes do not need. No key, no cost.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/metricpilot/semantic/**"
+      - "configs/tenants/**"
+      - "evals/eval_schema_linking.py"
+      - "evals/datasets/schema_linking_semantic.jsonl"
+      - "evals/reports/schema_linking_benchmark.json"
+      - "tests/test_schema_linker.py"
+      - "constraints.txt"
+      - ".github/workflows/neural-schema-linking.yml"
+  pull_request:
+    paths:
+      - "src/metricpilot/semantic/**"
+      - "configs/tenants/**"
+      - "evals/eval_schema_linking.py"
+      - "evals/datasets/schema_linking_semantic.jsonl"
+      - "evals/reports/schema_linking_benchmark.json"
+      - "tests/test_schema_linker.py"
+      - "constraints.txt"
+      - ".github/workflows/neural-schema-linking.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neural-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  neural:
+    name: schema linking with real ONNX models
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_DISABLE_PROGRESS_BARS: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: constraints.txt
+
+      - name: Install the versions this was tested with
+        run: python -m pip install -c constraints.txt -e ".[dev,neural]"
+
+      - name: Keep the weights between runs
+        uses: actions/cache@v6
+        with:
+          path: data/models
+          key: onnx-bge-small-en-v1.5-ms-marco-MiniLM-L-6-v2
+
+      - name: The models give the committed quality on this machine too
+        run: make test-neural
+
+      # Fails when anything that a role may not see is ranked for it.
+      - name: Measure all five rankings
+        run: python -m evals.eval_schema_linking --out "$RUNNER_TEMP/linking"
+
+      - name: Show the report on the page of this run
+        run: cat "$RUNNER_TEMP/linking/schema_linking_benchmark.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: schema-linking-benchmark
+          path: ${{ runner.temp }}/linking
+          if-no-files-found: ignore

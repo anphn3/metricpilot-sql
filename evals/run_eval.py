@@ -636,7 +636,9 @@ def _arguments() -> argparse.Namespace:
     )
     parser.add_argument("--compare", action="store_true", help="all four arms; this is what runs by default")
     parser.add_argument(
-        "--check", action="store_true", help="compare with the committed report, write nothing"
+        "--check",
+        action="store_true",
+        help="compare with the committed report and leave it alone; --out keeps this run's",
     )
     parser.add_argument("--arms", nargs="+", choices=[*ARMS, "redteam"], help="only these; writes no report")
     parser.add_argument("--cases", nargs="+", metavar="ID", help="only these; writes no report")
@@ -699,6 +701,11 @@ def main() -> int:
             "The committed report is the offline one. Choose another --out for a live run.", file=sys.stderr
         )
         return 2
+    if options.out or live or not (partial or options.check):
+        target.mkdir(parents=True, exist_ok=True)
+        body = json.dumps(report, indent=1, ensure_ascii=False) + "\n"
+        (target / "latest_benchmark.json").write_text(body, encoding="utf-8", newline="\n")
+        (target / "latest_benchmark.md").write_text(text, encoding="utf-8", newline="\n")
     if options.check:
         committed = json.loads((REPORTS / "latest_benchmark.json").read_text(encoding="utf-8"))
         changed = differences(without_timing(committed), without_timing(report))
@@ -707,11 +714,6 @@ def main() -> int:
         if changed:
             print(f"{len(changed)} differences from the committed report", file=sys.stderr)
             return 1
-    elif live or options.out or not partial:
-        target.mkdir(parents=True, exist_ok=True)
-        body = json.dumps(report, indent=1, ensure_ascii=False) + "\n"
-        (target / "latest_benchmark.json").write_text(body, encoding="utf-8", newline="\n")
-        (target / "latest_benchmark.md").write_text(text, encoding="utf-8", newline="\n")
     failed = [gate["name"] for gate in report["gates"] if not gate["passed"]]
     if failed:
         print(f"failed: {', '.join(failed)}", file=sys.stderr)

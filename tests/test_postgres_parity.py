@@ -107,7 +107,8 @@ HOSPITAL_SQL = {
     "floors in subqueries": "SELECT d.dept_id, (SELECT COUNT(*) FROM his_enc_hdr AS e WHERE e.dept_id = d.dept_id AND e.enc_sts = 'NOSH') AS n FROM his_dept_ward AS d ORDER BY d.dept_id",
     "statistics of statistics": "SELECT q.n, COUNT(*) AS patients FROM (SELECT pat_id, COUNT(*) AS n FROM his_enc_hdr GROUP BY pat_id) AS q GROUP BY q.n ORDER BY q.n",
     "exists in a sum": "SELECT SUM(CASE WHEN EXISTS (SELECT 1 FROM his_diag_icd AS d WHERE d.pat_id = p.pat_id AND d.icd10_cd = 'I10') THEN 1 ELSE 0 END) AS n FROM his_pat_mstr AS p",
-    "unions of statistics": "SELECT 'all' AS k, COUNT(*) AS n FROM his_enc_hdr UNION ALL SELECT dept_id, COUNT(*) FROM his_enc_hdr GROUP BY dept_id ORDER BY k",
+    # Upper case, like the ids it is sorted with: whether `all` comes before `D01` is up to the locale of the server.
+    "unions of statistics": "SELECT 'ALL' AS k, COUNT(*) AS n FROM his_enc_hdr UNION ALL SELECT dept_id, COUNT(*) FROM his_enc_hdr GROUP BY dept_id ORDER BY k",
     "average stay in days": "SELECT AVG(dsch_ts - adm_ts) AS i, AVG(EXTRACT(EPOCH FROM (dsch_ts - adm_ts)) / 86400) AS d FROM his_enc_hdr WHERE enc_sts = 'DSCH'",
 }  # fmt: skip
 

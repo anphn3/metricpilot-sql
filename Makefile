@@ -25,10 +25,10 @@ seed:  ## Build the legacy warehouse of both tenants (data/warehouse.duckdb)
 	$(PY) -m scripts.seed_warehouses
 
 test:  ## The whole offline suite: no Docker, no network, no key
-	$(PY) -m pytest -n auto
+	$(PY) -m pytest -n auto --maxprocesses 6
 
 test-postgres:  ## The same guarantees on PostgreSQL 16 (docker compose up -d postgres)
-	$(PY) -m pytest -m postgres
+	$(PY) -m pytest -m postgres -n auto --maxprocesses 4
 
 test-neural:  ## Real ONNX embedder and cross-encoder (downloads about 150 MB once)
 	$(PY) -m pytest -m neural

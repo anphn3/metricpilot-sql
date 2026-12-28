@@ -207,6 +207,8 @@ Without `make`, run the line under the target in the [Makefile](Makefile): each 
 | `make eval-linking eval-scaling` | Repeats the two measurements with real embeddings |
 | `make web-check web-e2e` | Types, unit tests, production build, and the dashboard in a browser against the real API |
 
+GitHub runs these for every pull request and every push to `main` ([`ci.yml`](.github/workflows/ci.yml)), on PostgreSQL's Debian image where the compose file has the Alpine one, and the real models when something they depend on changes ([`neural-schema-linking.yml`](.github/workflows/neural-schema-linking.yml)). Only `eval-scaling` stays on the laptop. After green checks on `main` the whole stack starts from an empty database and has to answer a question, and the two images that did so are published on `ghcr.io`.
+
 ### With a real model
 
 The same 80 questions, one line for each provider:

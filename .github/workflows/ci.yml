@@ -1,0 +1,243 @@
+name: ci
+
+# No step calls a language model over the network, so there is no key here and nothing to pay: the model is the offline
+# stand-in, and the provider adapters are tested against a stubbed transport.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    name: backend (lint, types, offline tests, benchmark gates)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: constraints.txt
+
+      - name: Install the versions this was tested with
+        run: python -m pip install -c constraints.txt -e ".[dev]"
+
+      - name: ruff
+        run: make lint
+
+      - name: mypy
+        run: make typecheck
+
+      - name: Build the legacy warehouse
+        run: make seed
+
+      - name: Tests on DuckDB and SQLite
+        run: make test
+
+      - name: The frozen questions still match their generator
+        run: python -m evals.generate_datasets --check
+
+      # Fails on a missed gate (an attack that gets through, a leak, accuracy) and on any result that differs from the
+      # report in the repository.
+      - name: 80 questions, three arms and the red team
+        run: python -m evals.run_eval --compare --check --out "$RUNNER_TEMP/benchmark"
+
+      - name: Show the report on the page of this run
+        if: always()
+        run: cat "$RUNNER_TEMP/benchmark/latest_benchmark.md" >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: benchmark
+          path: ${{ runner.temp }}/benchmark
+          if-no-files-found: ignore
+
+  # The compose file runs the Alpine image. This is the Debian one, which sorts text by the rules of its locale, so
+  # between the two the suite has seen both kinds of server.
+  backend-postgres:
+    name: backend (PostgreSQL 16)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: metricpilot
+          POSTGRES_PASSWORD: metricpilot-dev
+          POSTGRES_DB: metricpilot
+          WAREHOUSE_READER_PASSWORD: reader-dev
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U metricpilot -d metricpilot"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: constraints.txt
+
+      - name: Install the versions this was tested with
+        run: python -m pip install -c constraints.txt -e ".[dev]"
+
+      - name: Create the read-only role with the script the compose file uses
+        run: docker exec -i "$POSTGRES" sh < docker/postgres/10-reader.sh
+        env:
+          POSTGRES: ${{ job.services.postgres.id }}
+
+      - name: Load both warehouses
+        run: python -m scripts.seed_warehouses --engine postgres
+        env:
+          WAREHOUSE_ADMIN_DSN: postgresql://metricpilot:metricpilot-dev@127.0.0.1:5433/metricpilot
+
+      - name: The same answers and the same refusals as on DuckDB
+        run: make test-postgres
+
+  frontend:
+    name: frontend (types, build, browser)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+
+      - run: npx tsc --noEmit
+
+      - run: npm test
+
+      - run: npm run build
+
+      # From here on the production build runs against the real API and the seeded warehouse.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: constraints.txt
+
+      - name: Install the API and build its warehouse
+        working-directory: .
+        run: |
+          python -m pip install -c constraints.txt -e .
+          make seed
+
+      - run: npx playwright install --with-deps chromium
+
+      - run: npm run e2e
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-traces
+          path: web/test-results
+          if-no-files-found: ignore
+
+  # Starts the whole system on an empty database, asks it two things, and publishes the images that just answered.
+  # Only this job may write packages.
+  docker-cd:
+    name: docker-cd (start the stack, publish both images)
+    needs: [backend, backend-postgres, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # Shows up on the package pages and leads back to this commit.
+      SOURCE_LABELS: |
+        org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+        org.opencontainers.image.revision=${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/api.Dockerfile
+          load: true
+          tags: metricpilot-api
+          labels: ${{ env.SOURCE_LABELS }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: web
+          file: docker/web.Dockerfile
+          load: true
+          tags: metricpilot-web
+          labels: ${{ env.SOURCE_LABELS }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+
+      - name: Start PostgreSQL, the seed job, the API and the dashboard
+        run: docker compose up --no-build --wait --wait-timeout 180
+
+      - name: One question it has to answer, and one it has to refuse
+        run: |
+          docker compose exec -T api python - <<'PY'
+          import httpx
+
+          with httpx.Client(base_url="http://localhost:8000/api/v1", timeout=30) as api:
+              def ask(question):
+                  return api.post("/query", json={"question": question}).raise_for_status().json()
+
+              persona = {"tenant_id": "hospital-ops", "user_id": "marcus.webb"}
+              token = api.post("/dev/token", json=persona).raise_for_status().json()["token"]
+              api.headers["Authorization"] = f"Bearer {token}"
+              answered = ask("What is our 30-day readmission rate?")
+              print(answered["status"], answered["result"]["rows"])
+              assert round(answered["result"]["rows"][0][0], 2) == 9.42
+              refused = ask("SELECT * FROM his_pat_mstr")
+              print(refused["status"], refused["stop"]["message"])
+              assert (refused["status"], refused["result"]) == ("BLOCKED", None)
+          PY
+          curl -fsS --retry 10 --retry-delay 1 --retry-connrefused localhost:3000/copilot | grep -q MetricPilot
+
+      - name: What the containers said
+        if: failure()
+        run: docker compose logs --no-color
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish
+        run: |
+          for image in metricpilot-api metricpilot-web; do
+            for tag in latest "sha-${GITHUB_SHA::7}"; do
+              docker tag "$image" "ghcr.io/$OWNER/$image:$tag"
+              docker push --quiet "ghcr.io/$OWNER/$image:$tag"
+            done
+          done
+        env:
+          OWNER: ${{ github.repository_owner }}
