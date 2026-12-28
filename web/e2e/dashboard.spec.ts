@@ -1,0 +1,117 @@
+import { readFile } from "node:fs/promises";
+
+import { expect, test as base, type Page } from "@playwright/test";
+
+/** Every test fails on an error that only the console tells about. */
+const test = base.extend<{ page: Page }>({
+  page: async ({ page }, use) => {
+    const said: string[] = [];
+    page.on("console", (message) => message.type() === "error" && said.push(message.text()));
+    page.on("pageerror", (error) => said.push(String(error)));
+    await use(page);
+    expect(said).toEqual([]);
+  },
+});
+
+const PAGES = [
+  ["/copilot", "Ask about Riverside International Hospital"],
+  ["/catalog", "Catalog of Riverside International Hospital"],
+  ["/catalog?view=tables&table=his_pat_mstr", "Catalog of Riverside International Hospital"],
+  ["/simulator?metric=readmission_rate_30d_pct&p.lookback_days=60", "What if"],
+  ["/traces", "Questions asked by Linh Tran"],
+  ["/evals", "Evaluation"],
+] as const;
+
+const signIn = (page: Page, person: string) =>
+  page.addInitScript((person) => localStorage.setItem("metricpilot.person", person), person);
+
+async function ask(page: Page, question: string) {
+  await page.goto("/copilot");
+  await page.getByRole("textbox", { name: /^Ask about/ }).fill(question);
+  await page.keyboard.press("Enter");
+  await page.waitForURL(/run=run_/);
+}
+
+for (const [path, title] of PAGES) {
+  for (const width of [375, 768, 1440, 1920]) {
+    test(`${path} fits a window of ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+      await page.waitForLoadState("networkidle");
+      await expect(page.getByRole("status")).toHaveCount(0); // nothing is still loading
+      await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
+      const beyond = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(beyond).toBeLessThanOrEqual(0);
+    });
+  }
+}
+
+test("an answer comes with its withheld cell, its rules and the guard's own lines", async ({ page }) => {
+  await ask(page, "What is the 30-day readmission rate by department?");
+  await expect(page.getByRole("heading", { level: 2, name: /highest for Oncology at 18\.6%/ })).toBeVisible();
+  await expect(page.getByText("<5 suppressed")).toBeVisible();
+  await expect(page.getByText("tenant_id = 'hospital-ops'").first()).toBeVisible();
+  await expect(page.getByText("A cancelled return is not a readmission.")).toBeVisible();
+  await page.getByText("Table", { exact: true }).click();
+  await expect(page.getByRole("row", { name: /Obstetrics 2\.2%/ })).toBeVisible();
+});
+
+test("a star over patients is refused, and the page says what may be read instead", async ({ page }) => {
+  await ask(page, "SELECT * FROM his_pat_mstr");
+  await expect(page.getByText("Blocked")).toBeVisible();
+  await expect(page.getByText("The warehouse never saw this statement.")).toBeVisible();
+  await expect(page.getByText("Age group")).toBeVisible();
+  await expect(page.locator("main")).not.toContainText("national_id_ssn");
+});
+
+test("a repaired run shows the error, the repair and a packet that can be checked", async ({ page }) => {
+  await ask(page, "Readmission rate by month in 2026");
+  await page.getByRole("link", { name: "Open the trace" }).click();
+  await expect(page.getByText(/must appear in the GROUP BY clause/)).toBeVisible();
+  await expect(page.locator("[data-op=added]")).toHaveCount(2);
+  await expect(page.getByText("Every seal is intact")).toBeVisible();
+
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download the audit packet" }).click(),
+  ]);
+  const packet = await readFile(await download.path(), "utf8");
+  const file = (text: string) => ({ name: "packet.json", mimeType: "application/json", buffer: Buffer.from(text) });
+  await page.locator("input[type=file]").setInputFiles(file(packet));
+  await expect(page.getByText("Genuine", { exact: true })).toBeVisible();
+  await page.locator("input[type=file]").setInputFiles(file(packet.replace("Readmission rate by month in 2026", "Readmission rate by month in 2025")));
+  await expect(page.getByText("Not genuine")).toBeVisible();
+});
+
+test("a longer window moves the metric, and the address keeps the change", async ({ page }) => {
+  await page.goto("/simulator?metric=readmission_rate_30d_pct");
+  await page.getByRole("spinbutton").fill("60");
+  await expect(page).toHaveURL(/p\.lookback_days=60/);
+  await expect(page.getByText("+1.89 points")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("+1.89 points")).toBeVisible();
+});
+
+test("another person sees other data", async ({ page }) => {
+  await signIn(page, "saas-analytics/devon.price");
+  await page.goto("/catalog?view=tables");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Catalog of Lumen Cloud");
+  await expect(page.locator("main")).not.toContainText("tbl_emp_hr_comp");
+  await page.goto("/simulator");
+  await expect(page.getByText(/may not do that/)).toBeVisible();
+});
+
+test("the keyboard is enough", async ({ page }) => {
+  await page.goto("/copilot");
+  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: /^Skip/ })).toBeFocused();
+  await page.keyboard.press("/");
+  await expect(page.getByRole("textbox", { name: /^Ask about/ })).toBeFocused();
+  await page.getByRole("button", { name: /Linh Tran/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: /Marcus Webb/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: /Marcus Webb/ })).toBeHidden();
+});

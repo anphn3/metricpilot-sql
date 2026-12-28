@@ -1,0 +1,433 @@
+@import "tailwindcss";
+
+/* Roles, not colors: every component names one of these. Ink is the accent, status colors only ever state a status. */
+:root {
+  color-scheme: light;
+  --page: #ffffff;
+  --raised: #ffffff;
+  --wash: #f4f4f4;
+  --ink: #0a0a0a;
+  --soft: #525252;
+  --faint: #737373;
+  --line: #e5e5e5;
+  --edge: #8f8f8f;
+  --rest: #949494;
+  --bad: #b42318;
+  --warn: #8a5a00;
+  --good: #1a7f37;
+  --shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0a0a0a;
+    --raised: #171717;
+    --wash: #1c1c1c;
+    --ink: #ededed;
+    --soft: #a3a3a3;
+    --faint: #8f8f8f;
+    --line: #262626;
+    --edge: #737373;
+    --rest: #666666;
+    --bad: #ff7b72;
+    --warn: #d29922;
+    --good: #3fb950;
+    --shadow: 0 8px 24px rgb(0 0 0 / 0.6);
+  }
+}
+
+@theme {
+  --font-*: initial;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+
+  --text-*: initial;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.25rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2rem;
+  --text-figure: 3rem;
+  --text-figure--line-height: 3.25rem;
+
+  --radius-*: initial;
+  --radius: 0.375rem;
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-page: var(--page);
+  --color-raised: var(--raised);
+  --color-wash: var(--wash);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-rest: var(--rest);
+  --color-bad: var(--bad);
+  --color-warn: var(--warn);
+  --color-good: var(--good);
+}
+
+@layer base {
+  html {
+    background: var(--page);
+    color: var(--ink);
+    font-size: 100%;
+    scrollbar-color: var(--rest) transparent;
+    overflow-y: scroll; /* so that a longer page does not push everything aside */
+  }
+  body {
+    font: 400 0.875rem / 1.25rem var(--font-sans);
+    accent-color: var(--ink);
+    caret-color: var(--ink);
+  }
+  ::selection {
+    background: var(--ink);
+    color: var(--page);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+  button,
+  select,
+  summary,
+  label:has(input) {
+    cursor: pointer;
+  }
+  :disabled {
+    cursor: not-allowed;
+  }
+  input,
+  select,
+  textarea {
+    color: inherit;
+  }
+  /* 16px keeps iOS from zooming in on a field */
+  @media (pointer: coarse) {
+    input,
+    select,
+    textarea {
+      font-size: 1rem;
+    }
+  }
+  code,
+  pre,
+  kbd,
+  .font-mono {
+    font-variant-ligatures: none; /* <= has to read <= in SQL */
+  }
+  h1,
+  h2,
+  h3,
+  th,
+  strong {
+    font-weight: 600;
+  }
+  dialog,
+  [popover] {
+    margin: auto;
+    color: var(--ink);
+  }
+  [hidden] {
+    display: none !important;
+  }
+}
+
+@layer components {
+  /* as wide as its container, not as its longest line of SQL */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page {
+    margin-inline: auto;
+    width: 100%;
+    max-width: 90rem;
+    padding-inline: 1rem;
+    @media (width >= 40rem) {
+      padding-inline: 1.5rem;
+    }
+  }
+
+  .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2rem;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius);
+    background: var(--page);
+    font-weight: 600;
+    white-space: nowrap;
+    &:hover:not(:disabled) {
+      background: var(--wash);
+    }
+    &:active:not(:disabled) {
+      border-color: var(--ink);
+    }
+    &:disabled {
+      color: var(--faint);
+      border-color: var(--line);
+    }
+    @media (pointer: coarse) {
+      min-height: 2.75rem;
+    }
+  }
+  .button-main {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--page);
+    &:hover:not(:disabled) {
+      background: var(--soft);
+      border-color: var(--soft);
+    }
+    &:disabled {
+      background: var(--wash);
+      border-color: var(--line);
+    }
+  }
+
+  .link {
+    text-decoration: underline;
+    text-decoration-color: var(--edge);
+    text-underline-offset: 3px;
+    &:hover {
+      text-decoration-color: currentColor;
+    }
+  }
+
+  .field {
+    min-height: 2rem;
+    width: 100%;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius);
+    background: var(--page);
+    &:hover {
+      border-color: var(--soft);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--ink);
+      outline-offset: -1px;
+    }
+    &::placeholder {
+      color: var(--faint);
+    }
+    @media (pointer: coarse) {
+      min-height: 2.75rem;
+    }
+  }
+
+  /* Two or three views of the same thing. Radio buttons underneath, so arrow keys work. */
+  .choice {
+    display: inline-flex;
+    justify-self: start;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius);
+    > label {
+      position: relative;
+      display: flex;
+      align-items: center;
+      min-height: 1.75rem;
+      padding-inline: 0.625rem;
+      color: var(--soft);
+      &:hover {
+        color: var(--ink);
+      }
+      &:has(:checked) {
+        background: var(--ink);
+        color: var(--page);
+      }
+      &:has(:focus-visible) {
+        outline: 2px solid var(--ink);
+        outline-offset: 2px;
+      }
+      &:first-child {
+        border-radius: 5px 0 0 5px;
+      }
+      &:last-child {
+        border-radius: 0 5px 5px 0;
+      }
+      > input {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        cursor: pointer;
+      }
+      @media (pointer: coarse) {
+        min-height: 2.5rem;
+      }
+    }
+  }
+
+  .grid-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+    th,
+    td {
+      padding: 0.5rem 0.75rem;
+      text-align: start;
+      vertical-align: baseline;
+      border-bottom: 1px solid var(--line);
+      &:first-child {
+        padding-inline-start: 0;
+      }
+      &:last-child {
+        padding-inline-end: 0;
+      }
+    }
+    thead th {
+      border-bottom-color: var(--edge);
+      vertical-align: bottom;
+    }
+    .num {
+      text-align: end;
+      white-space: nowrap;
+    }
+  }
+
+  /* -- SQL with margin notes --------------------------------------------------------------------------------------- */
+
+  .sql {
+    container-type: inline-size;
+  }
+  .sql-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+    position: relative;
+  }
+  .sql-code {
+    padding-block: 2px;
+    font: 400 0.75rem / 1.25rem var(--font-mono);
+    color: var(--soft);
+    tab-size: 2;
+    > code {
+      display: block;
+    }
+  }
+  .sql-text {
+    padding-inline-start: calc(var(--in) * 1ch);
+    text-indent: calc(var(--in) * -1ch);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .sql-line {
+    display: grid;
+    grid-template-columns: 2.25rem minmax(0, 1fr);
+    &::before {
+      content: attr(data-line);
+      padding-inline-end: 0.75rem;
+      color: var(--faint);
+      text-align: end;
+    }
+    &[data-mark] {
+      color: var(--ink);
+      &::before {
+        color: var(--ink);
+      }
+    }
+    &[data-mark="guard"],
+    &[data-lit="true"] {
+      background: var(--wash);
+    }
+    &[data-mark="refusal"] {
+      color: var(--bad);
+      &::before {
+        color: var(--bad);
+      }
+    }
+  }
+  .sql-note {
+    font-size: 0.75rem;
+    line-height: 1rem;
+    color: var(--soft);
+    > b {
+      font: 600 0.75rem / 1rem var(--font-mono);
+      color: var(--ink);
+    }
+    &[data-kind="refusal"],
+    &[data-kind="refusal"] > b {
+      color: var(--bad);
+    }
+  }
+  .sql-notes {
+    display: grid;
+    gap: 0.5rem;
+    border-top: 1px solid var(--line);
+    padding-top: 0.75rem;
+  }
+  @container (min-width: 44rem) {
+    .sql-body {
+      grid-template-columns: minmax(0, 1fr) 15rem;
+      gap: 1.25rem;
+      min-height: var(--notes, 0);
+    }
+    .sql-notes {
+      display: block;
+      position: relative;
+      border-top: 0;
+      padding-top: 2px;
+    }
+    .sql-note {
+      position: absolute;
+      inset-inline: 0;
+      top: var(--top, 0);
+      padding-top: 2px;
+    }
+  }
+
+  .diff-line {
+    display: grid;
+    grid-template-columns: 2rem 2rem 1rem minmax(0, 1fr);
+    > span:nth-child(-n + 2) {
+      padding-inline-end: 0.5rem;
+      color: var(--faint);
+      text-align: end;
+    }
+    &[data-op="added"] {
+      background: var(--wash);
+      color: var(--ink);
+    }
+    &[data-op="removed"] {
+      color: var(--bad);
+    }
+  }
+}
+
+/* A wait shorter than this is not worth announcing. */
+.late {
+  animation: appear 0.2s 0.25s backwards;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .late {
+    animation-duration: 0.01s;
+  }
+}
+@media print {
+  nav,
+  form,
+  .button,
+  .choice {
+    display: none;
+  }
+}

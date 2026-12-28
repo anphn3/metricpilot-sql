@@ -2,7 +2,7 @@
 PY ?= $(firstword $(wildcard .venv/bin/python .venv/Scripts/python.exe) python)
 .DEFAULT_GOAL := help
 .PHONY: help install lint format typecheck seed test test-postgres test-neural eval-compare eval-check eval-linking \
-        api web web-check up down
+        api web web-check web-e2e up down
 
 help:  ## List the targets
 	@$(PY) -c "import re; [print(f'{n:14} {d}') for n, d in re.findall(r'^([a-z-]+):.*?## (.*)', open('Makefile').read(), re.M)]"
@@ -48,8 +48,11 @@ api:  ## The API on http://localhost:8000
 web:  ## The dashboard on http://localhost:3000, as a production build
 	cd web && npm ci && npm run build && npm start
 
-web-check:  ## Types and production build of the dashboard
-	cd web && npm ci && npx tsc --noEmit && npm run build
+web-check:  ## Types, unit tests and production build of the dashboard
+	cd web && npm ci && npm run typecheck && npm test && npm run build
+
+web-e2e:  ## The production build in a browser, on the real API (after web-check and seed)
+	cd web && npx playwright install chromium && npm run e2e
 
 up:  ## Everything on PostgreSQL 16 in Docker
 	docker compose up --build
