@@ -73,3 +73,9 @@ class LLMClient(Protocol):
     async def complete(self, request: LLMRequest) -> LLMResponse: ...
 
     async def close(self) -> None: ...
+
+
+class LiveClient(LLMClient, Protocol):
+    async def model_ids(self) -> set[str]:
+        """What the account may use. Free, so it is also the way to find out whether a key works."""
+        ...

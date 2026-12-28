@@ -31,7 +31,7 @@ from pydantic import BaseModel
 from metricpilot.core.clock import utcnow
 from metricpilot.core.errors import LLMBudgetExceededError, LLMProviderError
 from metricpilot.core.jsonutil import new_id
-from metricpilot.llm.base import LLMClient, LLMRequest, LLMResponse, UnusableAnswerError
+from metricpilot.llm.base import LiveClient, LLMRequest, LLMResponse, UnusableAnswerError
 from metricpilot.llm.catalog import ModelCatalog
 
 CHARS_PER_TOKEN = 2  # real prompts have three to four; two leaves room for YAML, SQL and dense tokenizers
@@ -142,7 +142,7 @@ class MeteredClient:
 
     def __init__(
         self,
-        inner: LLMClient,
+        inner: LiveClient,
         catalog: ModelCatalog,
         ledger: SpendLedger,
         *,
@@ -164,6 +164,9 @@ class MeteredClient:
 
     async def close(self) -> None:
         await self._inner.close()
+
+    async def model_ids(self) -> set[str]:
+        return await self._inner.model_ids()  # not billed, so nothing is reserved
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
         attempt = 1

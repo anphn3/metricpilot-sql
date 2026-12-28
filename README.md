@@ -221,7 +221,8 @@ python -m evals.run_eval --compare --provider gemini --max-budget-usd 5
 
 - **Credentials.** Claude: `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`. OpenAI: `OPENAI_API_KEY`. Gemini: `GEMINI_API_KEY`.
 - **Cost.** At list prices of 28 December 2026 and with the token counts estimated here, about $0.50 for Claude, $0.27 for OpenAI and $1.05 for Gemini. A model that thinks longer costs more. The limit holds either way, because the worst case of a call is reserved before it is sent. `--max-total-usd` limits everything ever spent with a provider, `--sample 12` asks only twelve questions.
-- **Results** go to `evals/reports/live/<provider>/` and never replace the committed report.
+- **Under a small ceiling** the output limit of a call has to be small as well, because its worst case is what gets reserved: `python -m evals.run_eval --compare --provider anthropic --max-total-usd 1 --max-output-tokens 4096`. With `--check-models` added, it only asks whether the key works and the models exist, which is free.
+- **Results** go to `evals/reports/live/<provider>/` and never replace the committed report. Every answer is saved as soon as it is judged, and the same command goes on where a run stopped. Only questions that went through every arm count.
 - **In the service** it is `LLM_PROVIDER=anthropic` and `LLM_MAX_BUDGET_USD=5`. Without a limit a live provider does not start. Models and prices are in [`configs/models.yaml`](configs/models.yaml).
 - **What leaves the building:** the question as it was typed, the definitions, and error messages. Never a row. The stronger Claude model, Opus 5.6, needs 30-day data retention; an organization with zero data retention puts `claude-opus-5-5` in its place. For patient data that is settled in a contract before it is settled in a file.
 

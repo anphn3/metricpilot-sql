@@ -44,6 +44,8 @@ def markdown(report: dict[str, Any]) -> str:
     ]
     if model["simulated"]:
         lines += [_STAND_IN, ""]
+    if "coverage" in report:
+        lines += _paid(report)
     if report["arms"]:
         lines += _table(report, asked)
         lines += [_sentence(report, item) for item in report["comparisons"]]
@@ -66,6 +68,22 @@ def markdown(report: dict[str, Any]) -> str:
             )
         lines.append("")
     return "\n".join(lines)
+
+
+def _paid(report: dict[str, Any]) -> list[str]:
+    coverage, spend = report["coverage"], report["spend"]
+    limits = ", ".join(f"{limit:,} on the {tier} tier" for tier, limit in spend["max_output_tokens"].items())
+    lines = [
+        f"{coverage['finished']} of {coverage['planned']} questions went through every arm; the others count nowhere. "
+        f"Billed by this run: ${spend['billed_usd']:.4f}. Everything the spend ledger holds for this provider: "
+        f"${spend['ledger_usd']:.4f}. Output tokens per call, thinking included: at most {limits}.",
+        "",
+    ]
+    if coverage["stopped"]:
+        lines += [f"**The run is not complete: {coverage['stopped']}.**", ""]
+    if coverage["missed"]:
+        lines += [f"The provider did not answer: {', '.join(coverage['missed'])}.", ""]
+    return lines
 
 
 def _table(report: dict[str, Any], asked: list[dict[str, Any]]) -> list[str]:

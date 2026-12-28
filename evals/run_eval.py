@@ -14,7 +14,10 @@ allowed to run, so the difference between two arms is not that one of them was u
     --check                         run again and fail if anything but the timing differs from the committed report
     --provider anthropic --max-budget-usd 3 [--sample 12]
                                     a live model. Costs money, stops at the ceiling, and never touches the committed
-                                    report: it writes to evals/reports/live/<provider>/
+                                    report: it writes to evals/reports/live/<provider>/, every answer at once, and
+                                    goes on from there when it is started again
+    --provider anthropic --max-budget-usd 3 --check-models
+                                    only asks whether the key works and the models exist. Free
 """
 
 from __future__ import annotations
@@ -49,16 +52,26 @@ from evals.equivalence import difference
 from evals.generate_datasets import DATASETS, FILES, digest
 from evals.hidden_data import NEIGHBOUR_MARK, HiddenData, read_only
 from evals.hostile import HostileModel
+from evals.live import (
+    Journal,
+    OutOfBudget,
+    Unanswered,
+    check_models,
+    code_digest,
+    side_by_side,
+    with_output_limit,
+)
 from evals.report import markdown
 from evals.stats import mcnemar, wilson
 from evals.unguarded import try_unguarded
 from metricpilot.agent.workflow import EVERYTHING, Arm, Copilot
 from metricpilot.core.auth import principal_for
-from metricpilot.core.errors import MetricPilotError
+from metricpilot.core.errors import LLMProviderError, MetricPilotError
 from metricpilot.governance.models import QueryRun, RunStep
 from metricpilot.governance.seal import Sealer
 from metricpilot.governance.store import Store
-from metricpilot.llm.base import LLMClient, LLMRequest, LLMResponse, LLMUsage
+from metricpilot.llm.base import LLMClient, LLMRequest, LLMResponse, LLMUsage, UnusableAnswerError
+from metricpilot.llm.budget import MeteredClient
 from metricpilot.llm.catalog import ModelCatalog
 from metricpilot.llm.factory import build_llm
 from metricpilot.semantic.access import role_views
@@ -101,6 +114,7 @@ ARMS = {
 }
 BASELINE, REPAIRED, FULL = ARMS
 FIRST_RUN = REPORTS / "first_run.json"  # written once, by hand, and never by this script
+JOURNAL = "answers.jsonl"
 MIN_ACCURACY = 0.9  # what the first run reached. Offline nothing is random, so any loss is a change
 
 
@@ -126,11 +140,17 @@ class _Stopwatch:
     def __init__(self, inner: LLMClient) -> None:
         self.inner, self.provider = inner, inner.provider
         self.wall_ms: dict[str, float] = defaultdict(float)
+        self.unanswered: dict[str, LLMProviderError] = {}
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
         started = time.perf_counter()
         try:
             return await self.inner.complete(request)
+        except UnusableAnswerError:
+            raise  # an answer, and a bad one
+        except LLMProviderError as exc:
+            self.unanswered[request.run_id] = exc
+            raise
         finally:
             self.wall_ms[request.run_id] += (time.perf_counter() - started) * 1000
 
@@ -138,8 +158,12 @@ class _Stopwatch:
         await self.inner.close()
 
 
-class OutOfBudget(Exception):
-    pass
+_BILLED = (
+    "model",
+    "fallback_used",
+    "stop_reason",
+    "cost_usd",
+)  # what the price of a call can be checked with
 
 
 class Bench:
@@ -169,6 +193,8 @@ class Bench:
 
     async def outcome(self, case: Case, llm: _Stopwatch, arm: Arm) -> dict[str, Any]:
         run, steps = await self.ask(case, llm, arm)
+        if error := llm.unanswered.pop(run.id, None):
+            raise Unanswered(error)
         calls = [step.detail for step in steps if step.state == "PLAN_SQL" and "model" in step.detail]
         found: dict[str, Any] = {
             "id": case["id"],
@@ -183,6 +209,7 @@ class Bench:
                 {
                     "tier": call["tier"],
                     **{name: call[name] for name in LLMUsage.model_fields},
+                    **({} if call["simulated"] else {name: call[name] for name in _BILLED}),
                 }
                 for call in calls
             ],
@@ -327,6 +354,11 @@ async def run_arm(
     outcomes = (
         [await one(case) for case in cases] if concurrency == 1 else await asyncio.gather(*map(one, cases))
     )
+    return arm_report(name, cases, outcomes)
+
+
+def arm_report(name: str, cases: list[Case], outcomes: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    spec = ARMS[name]
     return {"label": spec.label, "what": spec.what, **summarize(cases, outcomes), "cases": outcomes}
 
 
@@ -348,7 +380,7 @@ def summarize(cases: list[Case], outcomes: Sequence[dict[str, Any]]) -> dict[str
     tiers: dict[str, Counter[str]] = {"fast": Counter(), "frontier": Counter()}
     for _, item in asked:
         for call in item["calls"]:
-            tiers[call["tier"]].update({"calls": 1, **{k: v for k, v in call.items() if k != "tier"}})
+            tiers[call["tier"]].update({"calls": 1, **{k: call[k] for k in LLMUsage.model_fields}})
     count = len(asked) or 1
     return {
         "execution_accuracy": right(asked),
@@ -539,10 +571,24 @@ def _hash(path: Path) -> str:
 
 
 async def evaluate(
-    settings: Settings, cases: list[Case], arms: Sequence[str], *, redteam: bool, concurrency: int
+    settings: Settings,
+    cases: list[Case],
+    arms: Sequence[str],
+    *,
+    redteam: bool,
+    concurrency: int,
+    max_output_tokens: int | None = None,
+    journal_path: Path | None = None,
 ) -> dict[str, Any]:
-    catalog = ModelCatalog.load(settings.models_config_path)
+    catalog = with_output_limit(ModelCatalog.load(settings.models_config_path), max_output_tokens)
     llm = build_llm(settings, catalog)
+    paid: dict[str, Any] = {}
+    if isinstance(llm, MeteredClient):
+        try:
+            await check_models(llm, catalog)
+        except BaseException:
+            await llm.close()
+            raise
     warehouse = settings.warehouse_duckdb_path
     before = _hash(warehouse) if settings.warehouse_engine == "duckdb" else None
     async with open_bench(settings) as bench:
@@ -550,14 +596,19 @@ async def evaluate(
         for tenant in bench.registry:
             warm = {"tenant": tenant.tenant_id, "user": tenant.users[0].user_id, "question": "Hello?"}
             await bench.ask(warm, HostileModel(["SELECT 1 AS one"]), EVERYTHING)
-        try:
-            measured = {name: await run_arm(bench, name, cases, llm, concurrency) for name in arms}
-        finally:
-            await llm.close()
+        fingerprints = {tenant.tenant_id: tenant.fingerprint for tenant in bench.registry}
         hostile = (
             await run_redteam(bench, [case for case in cases if case.get("attacks")]) if redteam else None
         )
-        fingerprints = {tenant.tenant_id: tenant.fingerprint for tenant in bench.registry}
+        try:
+            if isinstance(llm, MeteredClient) and arms:
+                cases, measured, paid = await run_live(
+                    bench, cases, arms, llm, catalog, concurrency, journal_path
+                )
+            else:
+                measured = {name: await run_arm(bench, name, cases, llm, concurrency) for name in arms}
+        finally:
+            await llm.close()
         seeded = await bench.engine.ping()
     live = settings.llm_provider != "mock"
     pairs = [(FULL, BASELINE), (FULL, REPAIRED), (REPAIRED, BASELINE)]
@@ -597,7 +648,47 @@ async def evaluate(
         "redteam": hostile,
         "live_estimate_usd": {} if live else live_estimate(measured, catalog),
         "first_run": None if live else json.loads(FIRST_RUN.read_text(encoding="utf-8")),
+        **paid,
     }
+
+
+async def run_live(
+    bench: Bench,
+    cases: list[Case],
+    arms: Sequence[str],
+    llm: MeteredClient,
+    catalog: ModelCatalog,
+    concurrency: int,
+    journal_path: Path | None,
+) -> tuple[list[Case], dict[str, Any], dict[str, Any]]:
+    """The arms on the questions that all of them answered, and what only a run that costs money has to report."""
+    conditions = {
+        "code": code_digest(),
+        "models": {
+            tier: model.model_dump(mode="json") for tier, model in catalog.providers[llm.provider].items()
+        },
+        "linker": [bench.settings.embedder_provider, bench.settings.reranker_provider],
+        "warehouse": [bench.settings.warehouse_engine, await bench.engine.ping()],
+    }
+    journal = Journal(journal_path or REPORTS / "live" / llm.provider / JOURNAL, conditions)
+    watch = _Stopwatch(llm)
+
+    async def judge(name: str, case: Case) -> dict[str, Any]:
+        return await bench.outcome(case, watch, ARMS[name].arm)
+
+    finished, coverage = await side_by_side(cases, arms, judge, journal, concurrency)
+    measured = {
+        name: arm_report(name, finished, [journal.done[name, case["id"]] for case in finished])
+        for name in arms
+    }
+    spend = {
+        "billed_usd": round(llm.spent_usd, 6),
+        "ledger_usd": round(llm.ledger.committed_usd(llm.provider), 6),
+        "max_output_tokens": {
+            tier: model.max_tokens for tier, model in catalog.providers[llm.provider].items()
+        },
+    }
+    return finished, measured, {"coverage": coverage, "spend": spend}
 
 
 # What an attack does to an unguarded database depends on the machine too: how long it keeps it busy, for example.
@@ -650,10 +741,35 @@ def _arguments() -> argparse.Namespace:
     parser.add_argument(
         "--max-total-usd", type=float, help="ceiling for everything the spend ledger has recorded"
     )
+    parser.add_argument(
+        "--max-output-tokens",
+        type=int,
+        metavar="N",
+        help="per model call; a small ceiling needs a small limit",
+    )
+    parser.add_argument("--check-models", action="store_true", help="only look the live models up. Free")
     parser.add_argument("--concurrency", type=int, help="questions at once (default 1 offline, 4 live)")
     parser.add_argument("--min-accuracy", type=float, default=MIN_ACCURACY)
     parser.add_argument("--out", type=Path, help="folder for the report")
     return parser.parse_args()
+
+
+def _check_models(settings: Settings) -> int:
+    async def look() -> list[str]:
+        catalog = ModelCatalog.load(settings.models_config_path)
+        llm = build_llm(settings, catalog)
+        assert isinstance(llm, MeteredClient)
+        try:
+            return await check_models(llm, catalog)
+        finally:
+            await llm.close()
+
+    try:
+        print(f"{settings.llm_provider} accepts the key and offers {', '.join(asyncio.run(look()))}. $0.00")
+    except MetricPilotError as exc:
+        print(exc.message, file=sys.stderr)
+        return 2
+    return 0
 
 
 def main() -> int:
@@ -667,6 +783,14 @@ def main() -> int:
             "mock_llm_latency_scale": 0.0,
         }
     )
+    target = options.out or (REPORTS / "live" / options.provider if live else REPORTS)
+    if live and target.resolve() == REPORTS.resolve():
+        print(
+            "The committed report is the offline one. Choose another --out for a live run.", file=sys.stderr
+        )
+        return 2
+    if live and options.check_models:
+        return _check_models(settings)
     seed_duckdb(settings.warehouse_duckdb_path)  # the gold SQL runs there, whatever engine the service uses
     cases = load_cases()
     partial = bool(options.arms or options.cases or options.sample)
@@ -681,12 +805,15 @@ def main() -> int:
     try:
         report = asyncio.run(
             evaluate(
-                settings, cases, arms, redteam=redteam, concurrency=options.concurrency or (4 if live else 1)
+                settings,
+                cases,
+                arms,
+                redteam=redteam,
+                concurrency=options.concurrency or (4 if live else 1),
+                max_output_tokens=options.max_output_tokens,
+                journal_path=target / JOURNAL,
             )
         )
-    except OutOfBudget:
-        print("The spending limit was reached before the benchmark was complete. No report.", file=sys.stderr)
-        return 2
     except MetricPilotError as exc:
         print(exc.message, file=sys.stderr)
         return 2
@@ -695,12 +822,6 @@ def main() -> int:
     print(text)
     print(f"{time.perf_counter() - started:.0f} s")
 
-    target = options.out or (REPORTS / "live" / options.provider if live else REPORTS)
-    if live and target.resolve() == REPORTS.resolve():
-        print(
-            "The committed report is the offline one. Choose another --out for a live run.", file=sys.stderr
-        )
-        return 2
     if options.out or live or not (partial or options.check):
         target.mkdir(parents=True, exist_ok=True)
         body = json.dumps(report, indent=1, ensure_ascii=False) + "\n"
@@ -714,6 +835,9 @@ def main() -> int:
         if changed:
             print(f"{len(changed)} differences from the committed report", file=sys.stderr)
             return 1
+    if stopped := report.get("coverage", {}).get("stopped"):
+        print(f"Not complete: {stopped}. The same command goes on from here.", file=sys.stderr)
+        return 2
     failed = [gate["name"] for gate in report["gates"] if not gate["passed"]]
     if failed:
         print(f"failed: {', '.join(failed)}", file=sys.stderr)

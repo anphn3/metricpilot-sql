@@ -50,6 +50,12 @@ class OpenAIClient:
     async def close(self) -> None:
         await self._client.close()
 
+    async def model_ids(self) -> set[str]:
+        try:
+            return {model.id async for model in self._client.models.list()}
+        except Exception as exc:
+            raise_provider_error(self.provider, exc)
+
     async def complete(self, request: LLMRequest) -> LLMResponse:
         entry = self._catalog.tier(self.provider, request.tier)
         system: dict[str, Any] = {"type": "text", "text": request.system}

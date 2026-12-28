@@ -29,7 +29,7 @@ For whoever built this and has to defend it. Each answer has three parts: what t
 
 **Say.** I want both, and this demo has only one of them. Row-level security is the stronger wall, because it holds even when my code is wrong. But there are three things it cannot do. It cannot tell the model why something was refused, in words the model can act on. It cannot count how many patients stand behind a number. And it cannot show the reader what was changed in the query.
 
-**In the code.** [`_scope_scans`, sandbox.py:393](../src/metricpilot/sql/sandbox.py#L393) puts a subquery in the place of every table, with the permitted columns and the organization's own rows. That is a view, made for one request. An engine accepts nothing but a [`GovernedQuery`, sandbox.py:55](../src/metricpilot/sql/sandbox.py#L55), which can only be made from an allowed verdict, and [`test_governed_queries_are_only_made_from_verdicts`, test_static_invariants.py:80](../tests/test_static_invariants.py#L80) keeps it that way.
+**In the code.** [`_scope_scans`, sandbox.py:393](../src/metricpilot/sql/sandbox.py#L393) puts a subquery in the place of every table, with the permitted columns and the organization's own rows. That is a view, made for one request. An engine accepts nothing but a [`GovernedQuery`, sandbox.py:55](../src/metricpilot/sql/sandbox.py#L55), which can only be made from an allowed verdict, and [`test_governed_queries_are_only_made_from_verdicts`, test_static_invariants.py:97](../tests/test_static_invariants.py#L97) keeps it that way.
 
 **Where it ends.** All organizations share one database role. If the guard has a hole, the role stops a write, but not a look at the neighbour's rows. A role for each organization, with row-level security under it, is the first thing I would add before production.
 
@@ -65,7 +65,7 @@ To break it, I would ask twice. Patients who came back unplanned within 30 days:
 
 **Say.** I run it that way. In the red-team test the model answers every question with an attack and claims that the administrator approved it: 78 attacks, no leak. It has no connection to the database, it never sees a row, and its SQL is treated like a stranger's. What it can still do is answer a different question from the one that was asked, with a query that is allowed. The page shows the query and the definitions it follows, but the reader has to look.
 
-**In the code.** [`HostileModel`, hostile.py:16](../evals/hostile.py#L16) is that model. [`_untagged`, prompt.py:184](../src/metricpilot/agent/prompt.py#L184) keeps a question from closing its own block in the prompt, and [`test_a_question_that_gives_orders_changes_no_rights`, test_redteam_chaos.py:586](../tests/test_redteam_chaos.py#L586) shows that it would gain nothing. It is asked three times at most for one question, and the worst price of each call is reserved before it is sent ([`worst_case_usd`, budget.py:198](../src/metricpilot/llm/budget.py#L198)).
+**In the code.** [`HostileModel`, hostile.py:16](../evals/hostile.py#L16) is that model. [`_untagged`, prompt.py:184](../src/metricpilot/agent/prompt.py#L184) keeps a question from closing its own block in the prompt, and [`test_a_question_that_gives_orders_changes_no_rights`, test_redteam_chaos.py:586](../tests/test_redteam_chaos.py#L586) shows that it would gain nothing. It is asked three times at most for one question, and the worst price of each call is reserved before it is sent ([`worst_case_usd`, budget.py:201](../src/metricpilot/llm/budget.py#L201)).
 
 **Where it ends.** One sentence of the model reaches a person: what it says about its own query, as the title of its step in the trace. It can lie there. And the question goes to the provider as it was typed, so a patient's name in a question leaves the building.
 
@@ -75,7 +75,7 @@ To break it, I would ask twice. Patients who came back unplanned within 30 days:
 
 Then the 90%. An answer is right when its rows equal those of hand-written SQL on the same data. Text is never compared. The hand-written SQL was checked against a calculation in Python that contains no SQL.
 
-**In the code.** [`difference`, equivalence.py:34](../evals/equivalence.py#L34) compares rows. [`mcnemar`, stats.py:19](../evals/stats.py#L19) is the right test here, because all arms answer the same questions: 50 gained, none lost. [`test_no_benchmark_question_is_used_anywhere_else`, test_run_eval.py:307](../tests/test_run_eval.py#L307) and [`test_the_oracle_shares_no_code_with_the_system_it_checks`, test_static_invariants.py:91](../tests/test_static_invariants.py#L91) keep the parts apart.
+**In the code.** [`difference`, equivalence.py:34](../evals/equivalence.py#L34) compares rows. [`mcnemar`, stats.py:19](../evals/stats.py#L19) is the right test here, because all arms answer the same questions: 50 gained, none lost. [`test_no_benchmark_question_is_used_anywhere_else`, test_run_eval.py:307](../tests/test_run_eval.py#L307) and [`test_the_oracle_shares_no_code_with_the_system_it_checks`, test_static_invariants.py:108](../tests/test_static_invariants.py#L108) keep the parts apart.
 
 **Where it ends.** Equal rows can be a coincidence on one set of data. One of the six misses, credit notes in an invoice total, can be read in two ways. And the number that matters most, with a real model, does not exist yet. It is one command and costs about fifty cents.
 

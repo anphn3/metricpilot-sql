@@ -67,7 +67,7 @@ flowchart LR
 | [`governance/`](src/metricpilot/governance) | Stored records, seals, the audit trail, packets, who may see whose run |
 | [`api/`](src/metricpilot/api) | HTTP, and nothing else |
 
-No organization is named in any of them. [`test_core_code_knows_no_customer`](tests/test_static_invariants.py#L40) reads the source for tenant names and tenant tables, and [`test_every_organization_walks_the_same_way`](tests/test_tenants_e2e.py#L137) runs a third organization that exists only in the tests.
+No organization is named in any of them. [`test_core_code_knows_no_customer`](tests/test_static_invariants.py#L41) reads the source for tenant names and tenant tables, and [`test_every_organization_walks_the_same_way`](tests/test_tenants_e2e.py#L137) runs a third organization that exists only in the tests.
 
 ## 2. Life of a question
 
@@ -157,7 +157,7 @@ The two counters are dropped with the masked cells before the result leaves the 
 | Scans | [`_scope_scans`](src/metricpilot/sql/sandbox.py#L393) | Replaces each table by `(SELECT permitted columns FROM t WHERE tenant_id = …)`. A restricted column is not filtered out of the result: inside the query it does not exist. |
 | Second lock | [`verify`](src/metricpilot/sql/verify.py#L26) | Reads the finished text in the engine's own dialect and uses none of the sandbox's conclusions, only the same parser and allowlist. A failure means a bug in the rewriter, and the statement does not run. |
 
-If the guard itself crashes, the statement is refused ([`check`](src/metricpilot/sql/sandbox.py#L87)). An engine accepts only a [`GovernedQuery`](src/metricpilot/sql/sandbox.py#L55), which can only be made from an allowed verdict; two static tests keep it that way ([`test_governed_queries_are_only_made_from_verdicts`](tests/test_static_invariants.py#L80), [`test_only_the_engine_talks_to_a_warehouse_driver`](tests/test_static_invariants.py#L75)).
+If the guard itself crashes, the statement is refused ([`check`](src/metricpilot/sql/sandbox.py#L87)). An engine accepts only a [`GovernedQuery`](src/metricpilot/sql/sandbox.py#L55), which can only be made from an allowed verdict; two static tests keep it that way ([`test_governed_queries_are_only_made_from_verdicts`](tests/test_static_invariants.py#L97), [`test_only_the_engine_talks_to_a_warehouse_driver`](tests/test_static_invariants.py#L92)).
 
 Below the guard there is still the database: DuckDB opens the file read-only, without file or network access and with its configuration locked; on PostgreSQL the reader role holds `SELECT` on one schema and nothing else ([`10-reader.sh`](docker/postgres/10-reader.sh), [`test_the_reader_role_can_only_select`](tests/test_postgres_parity.py#L145)). Every statement runs `EXPLAIN` first, is refused above five million rows in one step, and is stopped after eight seconds. Each organization can set its own limits in its YAML file.
 

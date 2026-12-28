@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import re
+import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -59,6 +60,22 @@ def test_nothing_is_left_unfinished_or_skipped() -> None:
         for path in PYTHON
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
         if unfinished.search(line)
+    ]
+    assert found == []
+
+
+def test_no_file_names_somebodys_home_directory() -> None:
+    """Every tracked file, pictures included: a path like that tells the world a user name."""
+    listed = subprocess.run(["git", "ls-files", "-z"], cwd=PROJECT_ROOT, capture_output=True, check=True)
+    names = [name for name in listed.stdout.decode().split("\0") if name]
+    assert len(names) > 100
+    home = re.compile(rb"(?:\b[A-Za-z]:|/[a-z])?[\\/]+(?:Users|home)[\\/]+[A-Za-z0-9]")
+    assert home.search(b"C:" + b"\\Users\\" + b"somebody")
+    assert home.search(b"cd /c" + b"/Users/" + b"somebody")
+    found = [
+        name
+        for name in names
+        if (PROJECT_ROOT / name).is_file() and home.search((PROJECT_ROOT / name).read_bytes())
     ]
     assert found == []
 

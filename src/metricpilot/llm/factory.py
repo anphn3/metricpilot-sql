@@ -6,7 +6,7 @@ from pydantic import SecretStr
 
 from metricpilot.core.errors import ConfigError
 from metricpilot.llm.anthropic_client import AnthropicClient
-from metricpilot.llm.base import LLMClient
+from metricpilot.llm.base import LiveClient, LLMClient
 from metricpilot.llm.budget import MeteredClient, SpendLedger
 from metricpilot.llm.catalog import ModelCatalog
 from metricpilot.llm.gemini_client import GeminiClient
@@ -22,7 +22,7 @@ def build_llm(settings: Settings, catalog: ModelCatalog) -> LLMClient:
         raise ConfigError(
             f"LLM_PROVIDER={settings.llm_provider} costs money: set LLM_MAX_BUDGET_USD, LLM_MAX_TOTAL_USD or both"
         )
-    live: LLMClient
+    live: LiveClient
     if settings.llm_provider == "openai":
         live = OpenAIClient(catalog, api_key=_reveal(settings.openai_api_key))
     elif settings.llm_provider == "anthropic":

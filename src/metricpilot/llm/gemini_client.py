@@ -56,6 +56,13 @@ class GeminiClient:
     async def close(self) -> None:
         await self._client.aio.aclose()
 
+    async def model_ids(self) -> set[str]:
+        try:
+            found = await self._client.aio.models.list()
+            return {(model.name or "").removeprefix("models/") async for model in found}
+        except Exception as exc:
+            raise_provider_error(self.provider, exc)
+
     async def complete(self, request: LLMRequest) -> LLMResponse:
         entry = self._catalog.tier(self.provider, request.tier)
         config: dict[str, Any] = {
