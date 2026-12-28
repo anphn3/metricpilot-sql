@@ -33,19 +33,21 @@ export function Simulator() {
   return <Workbench catalog={catalog.data} />;
 }
 
-/** The last answer stays while the next one is computed, so the page does not jump at every step of a slider. */
-function useSimulation(what: WhatIf | null) {
+/** The last answer about the same thing stays while the next one is computed, so the page does not jump at every step of a slider. */
+function useSimulation(what: WhatIf | null, about: string) {
   const { token } = useSession();
-  const [found, setFound] = useState<{ key: string; data: Simulation | null; error: ApiError | null } | null>(null);
+  const [found, setFound] = useState<{ key: string; about: string; data: Simulation | null; error: ApiError | null } | null>(null);
   const key = what && JSON.stringify(what);
   useEffect(() => {
     if (!key) return;
     const leaving = new AbortController();
     const timer = setTimeout(() => {
       call<Simulation>(token, "/api/v1/simulator/metric-impact", { method: "POST", body: JSON.parse(key), signal: leaving.signal }).then(
-        (data) => setFound({ key, data, error: null }),
-        (error: unknown) => {
-          if (!leaving.signal.aborted) setFound({ key, data: null, error: error instanceof ApiError ? error : new ApiError(0, "unknown", String(error)) });
+        (data) => setFound({ key, about, data, error: null }),
+        (reason: unknown) => {
+          if (leaving.signal.aborted) return;
+          const error = reason instanceof ApiError ? reason : new ApiError(0, "unknown", String(reason));
+          setFound({ key, about, data: null, error });
         },
       );
     }, 250);
@@ -53,8 +55,9 @@ function useSimulation(what: WhatIf | null) {
       clearTimeout(timer);
       leaving.abort();
     };
-  }, [token, key]);
-  return key ? { data: found?.data ?? null, error: found?.key === key ? found.error : null, loading: found?.key !== key } : null;
+  }, [token, key, about]);
+  const mine = found?.about === about ? found : null;
+  return key ? { data: mine?.data ?? null, error: mine?.key === key ? mine.error : null, loading: mine?.key !== key } : null;
 }
 
 function Workbench({ catalog }: { catalog: Catalog }) {
@@ -62,7 +65,7 @@ function Workbench({ catalog }: { catalog: Catalog }) {
   const [draft, setDraft] = useState<Draft>(() => read(params, catalog));
   const metric = catalog.metrics.find((item) => item.name === draft.metric)!;
   const what = useMemo(() => toWhatIf(draft, metric), [draft, metric]);
-  const found = useSimulation(what);
+  const found = useSimulation(what, draft.mode === "column" ? "a column" : metric.name);
 
   // the address always says what is on the page, so a simulation can be sent to somebody
   const address = write(draft, metric, catalog);
@@ -75,14 +78,16 @@ function Workbench({ catalog }: { catalog: Catalog }) {
     <div className="grid gap-x-10 gap-y-8 lg:grid-cols-[19rem_minmax(0,1fr)] xl:grid-cols-[23rem_minmax(0,1fr)]">
       <Controls catalog={catalog} metric={metric} draft={draft} onChange={setDraft} />
       <section aria-label="What it would change" aria-busy={found?.loading} className={found?.loading && found.data ? "opacity-60 transition-opacity" : ""}>
-        {!what || !found ? (
-          <Unchanged metric={metric} column={draft.mode === "column"} />
-        ) : found.error ? (
+        {found?.error ? (
           <Failure what="This change was not simulated" error={found.error} />
-        ) : found.data ? (
+        ) : found?.data ? (
           <Outcome found={found.data} draft={draft} />
+        ) : draft.mode === "metric" ? (
+          <Definition of={metric} running={found !== null} />
+        ) : found ? (
+          <Loading what="the simulation" />
         ) : (
-          <Loading what="the simulation" rows={10} />
+          <Empty>Choose a column to see which metrics and approved queries would stop working if the next release of the source system dropped it.</Empty>
         )}
       </section>
     </div>
@@ -225,20 +230,20 @@ function Setting(of: { label: string; default: number; minimum: number; maximum:
   );
 }
 
-function Unchanged({ metric, column }: { metric: Metric; column: boolean }) {
+function Definition({ of, running }: { of: Metric; running: boolean }) {
   const { me } = useSession();
-  const annotated = useMemo(() => annotate(metric.sql, { organization: me.tenant_name, rules: metric.filters }), [metric, me.tenant_name]);
-  if (column)
-    return <Empty>Choose a column to see which metrics and approved queries would stop working if the next release of the source system dropped it.</Empty>;
+  const annotated = useMemo(() => annotate(of.sql, { organization: me.tenant_name, rules: of.filters }), [of, me.tenant_name]);
   return (
     <div className="grid gap-5">
       <header className="max-w-prose">
-        <h2 className="text-xl">{metric.label}</h2>
-        <p className="mt-1">
-          This is the definition as it is. Move a setting or untick a condition, and both versions run on the warehouse. Nothing is saved.
+        <h2 className="text-xl">{of.label}</h2>
+        <p className="mt-1" aria-live="polite">
+          {running
+            ? "This definition and the changed one are running on the warehouse."
+            : "This is the definition as it is. Move a setting or untick a condition, and both versions run on the warehouse. Nothing is saved."}
         </p>
       </header>
-      <SqlView of={annotated} label={`SQL of ${metric.label}`} />
+      <SqlView of={annotated} label={`SQL of ${of.label}`} />
     </div>
   );
 }

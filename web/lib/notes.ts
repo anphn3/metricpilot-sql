@@ -50,7 +50,8 @@ export function annotate(sql: string, from: Sources): Annotated {
   const predicate = scans[0]?.message.split(" on every scan of ")[0];
   if (predicate) {
     const found = holding((line) => line.includes(predicate));
-    const every = found.length > 1 ? ` The same on all ${found.length} tables it reads.` : "";
+    const tables = found.length === 2 ? "both" : `all ${found.length}`;
+    const every = found.length > 1 ? ` The same on ${tables} tables it reads.` : "";
     add("guard", found, `Only rows of ${from.organization}.${every}`);
   }
   for (const rewrite of rewrites) {

@@ -54,6 +54,9 @@ web-check:  ## Types, unit tests and production build of the dashboard
 web-e2e:  ## The production build in a browser, on the real API (after web-check and seed)
 	cd web && npx playwright install chromium && npm run e2e
 
+assets:  ## Take the pictures and the walkthrough in docs/assets again (while api and web run; see web/scripts/assets.mjs)
+	cd web && npm run assets
+
 up:  ## Everything on PostgreSQL 16 in Docker
 	docker compose up --build
 

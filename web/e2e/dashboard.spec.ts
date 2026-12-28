@@ -93,6 +93,23 @@ test("a longer window moves the metric, and the address keeps the change", async
   await expect(page.getByText("+1.89 points")).toBeVisible();
 });
 
+test("the numbers of one metric never stand under another", async ({ page }) => {
+  await page.goto("/simulator?metric=readmission_rate_30d_pct&p.lookback_days=60");
+  await expect(page.getByText("+1.89 points")).toBeVisible();
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route("**/simulator/metric-impact", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.getByRole("combobox", { name: /^Metric/ }).selectOption("average_length_of_stay_days");
+  await page.getByRole("checkbox", { name: /made-up patients/ }).uncheck();
+  await expect(page.getByText("are running on the warehouse")).toBeVisible();
+  await expect(page.getByText("+1.89 points")).toHaveCount(0);
+  answer();
+  await expect(page.getByText("As defined now", { exact: true })).toBeVisible();
+});
+
 test("an approved query answers for the model until it is retired", async ({ page }) => {
   await signIn(page, "hospital-ops/marcus.webb");
   await ask(page, "Bed occupancy by month");

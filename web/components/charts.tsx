@@ -491,11 +491,13 @@ export function Tradeoff({ spots, label, height = 248 }: { spots: Spot[]; label:
         {spots.map((spot) => (
           <g key={spot.name} textAnchor={spot.before ? "end" : "start"}>
             <circle cx={x(spot.x)} cy={y(spot.y)} r="5" fill={spot.strong ? "var(--ink)" : "var(--rest)"} stroke="var(--page)" strokeWidth="2" />
-            <text x={x(spot.x) + (spot.before ? -10 : 10)} y={y(spot.y) - 2} fill={spot.strong ? "var(--ink)" : "var(--soft)"} fontWeight={spot.strong ? 600 : 400}>
-              {spot.name}
-            </text>
-            <text x={x(spot.x) + (spot.before ? -10 : 10)} y={y(spot.y) + 12} fill={spot.strong ? "var(--ink)" : "var(--soft)"}>
-              {spot.shown}
+            <text className="halo" fill={spot.strong ? "var(--ink)" : "var(--soft)"}>
+              <tspan x={x(spot.x) + (spot.before ? -10 : 10)} y={y(spot.y) - 2} fontWeight={spot.strong ? 600 : 400}>
+                {spot.name}
+              </tspan>
+              <tspan x={x(spot.x) + (spot.before ? -10 : 10)} y={y(spot.y) + 12}>
+                {spot.shown}
+              </tspan>
             </text>
           </g>
         ))}

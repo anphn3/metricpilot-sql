@@ -185,6 +185,14 @@
     }
   }
 
+  /* a label inside a chart interrupts the line behind it */
+  .halo {
+    paint-order: stroke;
+    stroke: var(--page);
+    stroke-width: 6px;
+    stroke-linejoin: round;
+  }
+
   .button {
     display: inline-flex;
     align-items: center;

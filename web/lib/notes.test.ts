@@ -64,7 +64,7 @@ test("every line the guard wrote is marked and explained once", () => {
     notes.map((note) => [note.lines, note.texts]),
     [
       [[4, 5], ["Counts the patients behind each number. Fewer than 5, and the number is withheld."]],
-      [[15, 23], ["Only rows of North Hospital. The same on all 2 tables it reads."]],
+      [[15, 23], ["Only rows of North Hospital. The same on both tables it reads."]],
       [[15], ["HIV diagnoses need a stated purpose."]],
       [[30], ["At most 500 rows leave the database. The query asked for 10,000."]],
     ],
