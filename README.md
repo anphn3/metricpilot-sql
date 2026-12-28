@@ -147,7 +147,7 @@ A leak is not judged by its text. Every statement that ran is run again on copie
 | BM25 + BGE vectors | 30.0% | 60.0% | 0.392 | 0.443 | 0.0% | 7.6 | 9.5 |
 | BM25 + BGE vectors, cross-encoder on the best 20 | 36.7% | 73.3% | 0.486 | 0.547 | 0.0% | 94.9 | 117.3 |
 
-30 questions over 176 entries, written so that none contains the name or a synonym of its answer ("How often do people we sent home end up back here within a month?"). The cross-encoder finds 12 more than the offline default and loses 1 (p = 0.0034) and takes 95 ms on a laptop CPU. One question is worth 3.3 points, so small gaps mean little.
+30 questions over 176 entries, written so that none contains the name or a synonym of its answer ("How often do people we sent home end up back here within a month?"). The cross-encoder finds 12 more than the offline default and loses 1 (p = 0.0034) and takes 95 ms on a laptop CPU. On GitHub's two-core Linux machine the recalls are the same, and a question takes about three times as long ([workflow](https://github.com/anphn3/metricpilot-sql/actions/workflows/neural-schema-linking.yml)). One question is worth 3.3 points, so small gaps mean little.
 
 ### With 500 tables
 

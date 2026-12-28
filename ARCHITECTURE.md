@@ -45,7 +45,7 @@ flowchart LR
     API --> PACKET
     FLOW --> LINK
     FLOW --> METER
-    METER --> LLM
+    METER ---> LLM
     FLOW --> GUARD
     SIM --> GUARD
     GUARD --> WH
@@ -103,18 +103,27 @@ Repair is also used when nothing is broken: a query that runs but leaves out a f
 ## 3. The SQL guard
 
 ```mermaid
-flowchart TB
-    A["Text from the model"] --> B["Parse: one SELECT, built from allowlisted nodes and functions"]
-    B --> C["Names: fold case, refuse the tenant column, refuse tables outside the role"]
-    C --> D["Clock: today becomes the day of the snapshot"]
-    D --> E["Wildcard: refuse it, or spell out the permitted columns"]
-    E --> F["Resolve: every name to one physical column, through aliases, CTEs, unions"]
-    F --> G["Access: restricted columns, sensitive values"]
-    G --> H["Cost: joins, nesting, tables that nothing links"]
-    H --> I["Small groups: count the people behind every number"]
-    I --> J["Scans: every table becomes a filtered subquery; then the row limit"]
-    J --> K["Second lock: parse the finished text again and check the promises"]
-    K --> L["EXPLAIN, deadline, read-only connection"]
+flowchart LR
+    T["Text from<br/>the model"] --> read
+    read --> decide
+    decide --> prove
+    subgraph read["Read"]
+        direction TB
+        A["Parse: one SELECT, built from allowlisted nodes and functions"] --> B["Names: fold case, refuse the tenant column, refuse tables outside the role"]
+        B --> C["Clock: today becomes the day of the snapshot"]
+        C --> D["Wildcard: refuse it, or spell out the permitted columns"]
+    end
+    subgraph decide["Decide"]
+        direction TB
+        E["Resolve: every name to one physical column, through aliases, CTEs, unions"] --> F["Access: restricted columns, sensitive values"]
+        F --> G["Cost: joins, nesting, tables that nothing links"]
+        G --> H["Small groups: count the people behind every number"]
+    end
+    subgraph prove["Rewrite and prove"]
+        direction TB
+        I["Scans: every table becomes a filtered subquery; then the row limit"] --> J["Second lock: parse the finished text again and check the promises"]
+        J --> K["Run: EXPLAIN, deadline, read-only connection"]
+    end
 ```
 
 One statement, before and after. The analyst's role may read both tables.
