@@ -174,6 +174,47 @@ def test_a_quarter_that_is_not_over_is_not_a_slump() -> None:
     assert "running_period" not in {item.code for item in answer(TICKETS.format("month"), *months).caveats}
 
 
+@pytest.mark.parametrize(
+    ("sql", "metrics", "told"),
+    [
+        (
+            "SELECT acct_nm FROM tbl_org_acct_mstr WHERE is_del = 0",
+            (),
+            "The usual condition `acct_typ <> 'INTERNAL_QA'` is not in this query: ",
+        ),
+        (
+            "SELECT SUM(amt_cents) AS total FROM tbl_inv_ledg WHERE is_del = 0 AND inv_sts = 'POST'",
+            (),
+            "Invoice ledger: Amounts are in five currencies. This query does not take that into account.",
+        ),
+        (
+            "SELECT SUM(amt_cents) AS net_cash_collected_usd, MAX(evt_sts) AS s FROM tbl_pmt_evt_raw",
+            ("net_cash_collected_usd",),
+            "Net cash collected is defined differently from how this query calculates it.",
+        ),
+    ],
+)
+def test_a_caveat_speaks_to_the_reader_not_to_the_model(
+    sql: str, metrics: tuple[str, ...], told: str
+) -> None:
+    messages = [item.message for item in answer(sql, metrics=metrics).caveats]
+    assert any(message.startswith(told) for message in messages), messages
+    assert not any(word in message for message in messages for word in ("has to use", "Leave it out", "tbl_"))
+
+
+def test_a_column_is_called_what_the_catalog_calls_it() -> None:
+    found = answer("SELECT acct_nm, crt_dt, is_del, acct_typ AS kind FROM tbl_org_acct_mstr")
+    assert [column.label for column in found.columns] == [
+        "Company name",
+        "Day the account signed up",
+        "Is del",
+        "Kind",
+    ]
+    # a number that took over the name of a text column is not that column any more
+    counted = answer("SELECT COUNT(DISTINCT acct_id) AS acct_id FROM tbl_org_acct_mstr", (3,))
+    assert counted.columns[0].label == "Acct id"
+
+
 def test_withheld_values_are_counted_and_never_ranked() -> None:
     chart = recommend(shape := result("dept rate", ("ER", 9.2), ("ICU", 4.1), ("PAL", None)))
     shape.rows[2][1] = "<5 suppressed"

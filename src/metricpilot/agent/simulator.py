@@ -485,12 +485,14 @@ def _impact(item: VerifiedQuery, candidate: TenantModel, message: str) -> QueryI
 
 
 def _moves(impact: MetricImpact) -> str:
-    if impact.change:
-        way = "up" if impact.change > 0 else "down"
-        size = number(abs(impact.change), None if impact.unit == "percent" else impact.unit)
-        by = f"{way} {size}{' points' if impact.unit == 'percent' else ''}"
-        return f"From {number(impact.before, impact.unit)} to {number(impact.after, impact.unit)}, {by}."
-    return "The total stays the same, the parts do not."
+    if not impact.change:
+        return "The total stays the same, the parts do not."
+    before, after = number(impact.before, impact.unit), number(impact.after, impact.unit)
+    if before == after:
+        return f"Still {after}: the difference is too small to show."
+    way = "up" if impact.change > 0 else "down"
+    size = number(abs(impact.change), None if impact.unit == "percent" else impact.unit)
+    return f"From {before} to {after}, {way} {size}{' points' if impact.unit == 'percent' else ''}."
 
 
 def _without(column: str, verdict: Verdict) -> tuple[Effect, str]:

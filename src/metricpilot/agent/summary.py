@@ -17,7 +17,7 @@ from metricpilot.semantic.access import AccessView
 from metricpilot.semantic.compiler import CANONICAL_DIALECT, parse_fragment
 from metricpilot.semantic.config import Unit
 from metricpilot.sql.resultset import Cell, ResultSet
-from metricpilot.sql.verdict import FilterUse, OutputColumn, Rewrite, Verdict
+from metricpilot.sql.verdict import FilterUse, OutputColumn, Rewrite, Verdict, Violation
 
 
 class Caveat(BaseModel):
@@ -215,7 +215,7 @@ def _change(before: float, after: float, unit: Unit | None) -> str:
 def _caveats(
     result: ResultSet, verdict: Verdict, view: AccessView, columns: list[ColumnInfo]
 ) -> list[Caveat]:
-    found = [Caveat(code=item.code, message=item.message) for item in verdict.advice]
+    found = [Caveat(code=item.code, message=_for_the_reader(item, verdict, view)) for item in verdict.advice]
     as_of = view.tenant.warehouse.as_of
     if running := next(filter(None, (_running(result, column, as_of) for column in columns)), None):
         message = f"{running} is not over yet: the data ends on {period(as_of.isoformat(), 'day')}."
@@ -238,6 +238,23 @@ def _caveats(
         if metric.name in view.kpis:
             found += [Caveat(code="definition", message=text) for text in view.kpis[metric.name].caveats]
     return found
+
+
+def _for_the_reader(item: Violation, verdict: Verdict, view: AccessView) -> str:
+    """Advice tells the model how to write the query. The reader has the numbers already and needs to know their flaw."""
+    kind, _, rule = item.code.partition(":")
+    if kind == "missing_filter":
+        uses = [use for use in verdict.table_filters if use.table == item.subject]
+    else:
+        uses = [use for metric in verdict.metrics if metric.name == item.subject for use in metric.filters]
+    if use := next((use for use in uses if use.id == rule), None):
+        return f"The usual condition `{use.sql}` is not in this query: {use.reason}."
+    if kind == "aggregation_rule" and (table := view.tables.get(item.subject or "")):
+        reason = next(known.reason for known in table.aggregation_rules if known.id == rule)
+        return f"{table.label}: {reason}. This query does not take that into account."
+    if kind == "metric_measure" and (kpi := view.kpis.get(item.subject or "")):
+        return f"{kpi.label} is defined differently from how this query calculates it."
+    return item.message
 
 
 def _running(result: ResultSet, column: ColumnInfo, as_of: date) -> str | None:

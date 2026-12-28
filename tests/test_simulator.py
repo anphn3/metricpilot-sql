@@ -65,6 +65,19 @@ async def test_the_diff_shows_every_place_that_changes_and_nothing_else(office: 
     assert found.metrics[0].effect == "drifts"
 
 
+async def test_a_difference_that_rounds_to_nothing_is_not_called_a_move(office: Office) -> None:
+    found = await simulate(
+        office, "linh.tran", metric="average_length_of_stay_days", without_filters=["exclude_test_patients"]
+    )
+    [impact] = found.metrics
+    assert impact.change is not None
+    assert 0 < abs(impact.change) < 0.005
+    assert (impact.effect, impact.message) == (
+        "drifts",
+        "Still 4.53 days: the difference is too small to show.",
+    )
+
+
 async def test_a_development_over_time(office: Office) -> None:
     [impact] = (
         await simulate(office, "tomas.ruiz", metric="net_cash_collected_usd", without_filters=["succeeded_only"], by="month")

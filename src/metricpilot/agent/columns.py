@@ -11,7 +11,7 @@ from sqlglot import exp
 
 from metricpilot.semantic.access import AccessView
 from metricpilot.semantic.compiler import parse_fragment
-from metricpilot.semantic.config import Unit
+from metricpilot.semantic.config import Column, Unit
 from metricpilot.sql.resultset import Cell, ResultSet
 from metricpilot.sql.verdict import Verdict
 
@@ -42,17 +42,21 @@ def describe_columns(result: ResultSet, verdict: Verdict, view: AccessView, sql:
     sources = {item.name: item.sources for item in verdict.outputs}
     found: list[ColumnInfo] = []
     for column in result.columns:
-        info = ColumnInfo(name=column.name, label=_spoken(column.name.split("_")))
+        passed_on = _passed_on(view, sources.get(column.name, []))
+        named = _heading(passed_on) if passed_on and passed_on.name == column.name else ""
+        info = ColumnInfo(name=column.name, label=named or _spoken(column.name.split("_")))
         if column.kind == "number" and (kpi := kpis.get(column.name)):
             info.label, info.unit = kpi.label, kpi.unit
         elif column.kind == "number":
             *words, last = column.name.lower().split("_")
             if words and last in _ENDINGS:
-                info.label, info.unit = _spoken(words), _ENDINGS[last]
+                info.label, info.unit = named or _spoken(words), _ENDINGS[last]
+            elif passed_on and passed_on.type in ("text", "date", "timestamp"):  # a count under its old name
+                info.label = _spoken(column.name.split("_"))
         elif column.kind in ("date", "timestamp"):
             info.grain = _grain(sql, column.name, result.cells(column.name))
         else:
-            info.meanings = _meanings(view, sources.get(column.name, []), result.cells(column.name))
+            info.meanings = _meanings(passed_on, result.cells(column.name))
         found.append(info)
     return found
 
@@ -69,12 +73,21 @@ def _spoken(words: Sequence[str]) -> str:
     return text[:1].upper() + text[1:]
 
 
-def _meanings(view: AccessView, sources: Sequence[str], values: Sequence[Cell]) -> dict[str, str]:
-    """Only for a column that hands on the codes of one physical column unchanged."""
+def _passed_on(view: AccessView, sources: Sequence[str]) -> Column | None:
+    """The one physical column that a result column is made of."""
     if len(sources) != 1:
-        return {}
+        return None
     table, _, name = sources[0].partition(".")
-    declared = next((column for column in view.visible_columns(table) if column.name == name), None)
+    return next((column for column in view.visible_columns(table) if column.name == name), None)
+
+
+def _heading(column: Column) -> str:
+    """`pat_nm` is called `Patient name` in the catalog. A flag is described by its value: "1 when it is closed"."""
+    return "" if column.type == "flag" else column.description.split(";")[0]
+
+
+def _meanings(declared: Column | None, values: Sequence[Cell]) -> dict[str, str]:
+    """Only if the result hands on the stored codes unchanged."""
     present = {str(value) for value in values if value is not None}
     if declared is None or not present or not present <= declared.values.keys():
         return {}
