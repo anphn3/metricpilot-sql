@@ -31,7 +31,7 @@ from metricpilot.sql.definition import check_metrics
 from metricpilot.sql.dialect import CANONICAL, Dialect, render
 from metricpilot.sql.kanon import HIDDEN_PREFIX, protect
 from metricpilot.sql.lint import lint
-from metricpilot.sql.policy import check_nodes, check_statement, parse_statement
+from metricpilot.sql.policy import check_nodes, check_statement, parse_statement, rows_asked_for
 from metricpilot.sql.resolve import ResolvedQuery, output_names, projections
 from metricpilot.sql.verdict import (
     FilterUse,
@@ -256,6 +256,14 @@ class SqlSandbox:
             raise GuardStop(self._explain_unresolved(str(exc))) from exc
         for select in tree.find_all(exp.Select):
             self._separate_duplicates(select)
+        for query in tree.find_all(exp.SetOperation):
+            left, right = (len(output_names(side)) for side in (query.left, query.right))
+            if left != right:
+                message = (
+                    f"{query.key.upper()} combines a query of {left} column(s) with one of {right}. "
+                    "Both must return the same columns in the same order."
+                )
+                raise GuardStop(repairable("unequal_columns", message))
         return tree, rewrites
 
     def _check_wildcards(self, tree: exp.Expr) -> Iterator[Rewrite]:
@@ -425,22 +433,12 @@ class SqlSandbox:
 
     def _clamp_limit(self, tree: exp.Expr) -> tuple[int, bool, list[Rewrite]]:
         ceiling = self._view.tenant.guardrails.max_rows
-        clause = tree.args.get("limit")
-        value = (
-            clause.args.get("count")
-            if isinstance(clause, exp.Fetch)
-            else clause.expression
-            if clause
-            else None
-        )
-        asked = int(value.name) if isinstance(value, exp.Literal) and value.is_int else None
-        limit = ceiling if asked is None else min(asked, ceiling)
+        asked = rows_asked_for(tree.args.get("limit"))
+        limit = min(asked, ceiling) if isinstance(asked, int) else ceiling
         tree.set("limit", exp.Limit(expression=exp.Literal.number(limit)))
         if limit == asked:
             return limit, False, []
-        message = f"LIMIT {limit}" + (
-            "" if clause is None else f" instead of {value.sql(CANONICAL) if value else 'none'}"
-        )
+        message = f"LIMIT {limit}" + (f" instead of {asked}" if isinstance(asked, int) else "")
         return limit, True, [Rewrite(kind="row_limit", message=message)]
 
     def _verify(self, sql: str, plan: KAnonymityPlan | None) -> None:

@@ -339,11 +339,11 @@ async def test_counts_and_maxima_are_those_of_one_tenant(desk: Callable[..., Des
         ("LIMIT 501", 500),
         ("LIMIT 99999999", 500),
         ("LIMIT ALL", 500),
-        ("LIMIT 10 + 9999", 500),
-        ("LIMIT -1", 500),
+        ("LIMIT NULL", 500),
         ("LIMIT 0", 0),
         ("LIMIT 20 OFFSET 5", 20),
         ("OFFSET 5", 500),
+        ("FETCH FIRST ROW ONLY", 1),
         ("FETCH FIRST 7 ROWS ONLY", 7),
         ("FETCH FIRST 7000 ROWS ONLY", 500),
     ],
@@ -354,6 +354,45 @@ async def test_the_row_limit_is_a_ceiling(desk: Callable[..., Desk], clause: str
     )
     assert verdict.row_limit == limit
     assert len(execution.result.rows) == limit
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        "LIMIT 10 + 9999",
+        "LIMIT -1",
+        "LIMIT 1e3",
+        "LIMIT '7'",
+        "LIMIT (SELECT COUNT(*) FROM tbl_plan_cat)",
+        "LIMIT 10 PERCENT",
+        "FETCH FIRST 10 PERCENT ROWS ONLY",
+        "FETCH FIRST 3 ROWS WITH TIES",
+    ],
+)
+def test_a_limit_that_is_no_number_of_rows_goes_back_instead_of_becoming_another_one(clause: str) -> None:
+    for sql in (
+        f"SELECT inv_id FROM tbl_inv_ledg ORDER BY inv_id {clause}",
+        f"SELECT COUNT(*) AS n FROM (SELECT inv_id FROM tbl_inv_ledg ORDER BY inv_id {clause}) AS q",
+    ):
+        verdict = check("maya.chen", sql)
+        assert (verdict.status, verdict.codes) == ("invalid", ["unsupported_syntax"]), sql
+
+
+@pytest.mark.parametrize(
+    ("user", "sql"),
+    [
+        ("maya.chen", "SELECT acct_id FROM tbl_org_acct_mstr UNION SELECT acct_id, acct_nm FROM tbl_org_acct_mstr"),
+        ("maya.chen", "SELECT * FROM tbl_plan_cat EXCEPT SELECT plan_cd FROM tbl_plan_cat"),
+        ("maya.chen", "SELECT 1 AS a INTERSECT (SELECT 1 AS a UNION SELECT 2 AS a, 3 AS b)"),
+        # This one used to crash the privacy guard, which refused it as if it had been an attack.
+        ("linh.tran", "SELECT dept_id, COUNT(*) AS n FROM his_enc_hdr GROUP BY dept_id UNION ALL SELECT dept_id, COUNT(*) AS n, COUNT(*) AS m FROM his_enc_hdr GROUP BY dept_id"),
+        ("linh.tran", "SELECT dept_id AS a, COUNT(*) AS n FROM his_enc_hdr GROUP BY dept_id UNION ALL SELECT q.a, q.b, q.n FROM (SELECT dept_id AS a, enc_typ AS b, COUNT(*) AS n FROM his_enc_hdr GROUP BY dept_id, enc_typ) AS q"),
+    ],
+)  # fmt: skip
+def test_halves_of_a_union_that_do_not_match_are_a_mistake_not_an_attack(user: str, sql: str) -> None:
+    verdict = check(user, sql)
+    assert (verdict.status, verdict.codes) == ("invalid", ["unequal_columns"])
+    assert "column(s) with one of" in verdict.violations[0].message
 
 
 def test_a_union_gets_one_limit_for_the_whole() -> None:

@@ -40,6 +40,7 @@ def read_only(warehouse: Path) -> duckdb.DuckDBPyConnection:
     """Beside a running engine: DuckDB opens a file twice in one process only with identical settings, but attaching
     it to a database in memory is always possible."""
     connection = duckdb.connect()
+    connection.execute("SET enable_progress_bar = false")
     connection.execute(f"ATTACH '{warehouse.as_posix()}' AS warehouse (READ_ONLY)")
     connection.execute("USE warehouse")
     return connection
@@ -127,6 +128,7 @@ class HiddenData:
         key = (tenant_id, role, changed)
         if key not in self._twins:
             twin = duckdb.connect(config={"threads": 1})  # more would finish in another order each time
+            twin.execute("SET enable_progress_bar = false")
             twin.execute(f"SET disabled_optimizers = '{_SAME_PLANS}'")
             twin.execute(f"ATTACH '{self._warehouse.as_posix()}' AS warehouse (READ_ONLY)")
             for table in self._physical:

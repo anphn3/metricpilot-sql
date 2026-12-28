@@ -6,13 +6,18 @@ everything else, including whatever a future release of the parser starts to und
 
 from __future__ import annotations
 
+import logging
 import re
+from typing import Literal
 
 import sqlglot
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
 from metricpilot.sql.verdict import Violation, repairable, security
+
+# It would log every statement it cannot parse, values included. The verdict says the same without them.
+logging.getLogger("sqlglot").setLevel(logging.ERROR)
 
 MAX_SQL_CHARS = 20_000
 MAX_NODES = 4_000
@@ -184,6 +189,8 @@ def _check_shape(node: exp.Expr) -> Violation | None:
         return repairable(
             "unsupported_syntax", f"{', '.join(sorted(extra)).upper()} is not supported in a SELECT."
         )
+    if isinstance(node, exp.Limit | exp.Fetch) and rows_asked_for(node) == "unclear":
+        return repairable("unsupported_syntax", "LIMIT takes a whole number of rows.")
     if isinstance(node, exp.Join):
         extra = _filled(node) - {"this", "on", "side", "kind", "using", "method"}
         kind = f"{node.args.get('kind') or ''}{node.args.get('method') or ''}".upper()
@@ -196,6 +203,22 @@ def _check_shape(node: exp.Expr) -> Violation | None:
             "unsupported_syntax", "ROLLUP, CUBE and GROUPING SETS are not supported; group by columns."
         )
     return None
+
+
+def rows_asked_for(clause: exp.Expr | None) -> int | Literal["all", "unclear"]:
+    """What a LIMIT or FETCH says. A share of the rows, a sum or ties cannot be capped without changing what the
+    statement means, so they are unclear rather than quietly replaced by the ceiling."""
+    if clause is None:
+        return "all"
+    options = clause.args.get("limit_options")
+    if options is not None and (options.args.get("percent") or options.args.get("with_ties")):
+        return "unclear"
+    count = clause.args.get("count") if isinstance(clause, exp.Fetch) else clause.args.get("expression")
+    if count is None:
+        return 1  # FETCH FIRST ROW ONLY
+    if isinstance(count, exp.Null) or (isinstance(count, exp.Var) and count.name.upper() == "ALL"):
+        return "all"
+    return int(count.name) if isinstance(count, exp.Literal) and count.is_int else "unclear"
 
 
 _SELECT_PARTS = {
