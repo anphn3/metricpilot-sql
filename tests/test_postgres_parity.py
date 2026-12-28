@@ -5,7 +5,6 @@ Opt-in (`pytest -m postgres`), because it needs a server: `docker compose up -d 
 
 from __future__ import annotations
 
-import os
 from collections.abc import AsyncIterator
 
 import asyncpg
@@ -17,24 +16,17 @@ from metricpilot.sql.engine import DuckDBEngine, PostgresEngine
 from metricpilot.sql.resultset import Cell, ResultSet
 from metricpilot.sql.sandbox import GovernedQuery
 from scripts.seed_warehouses import seed_fingerprint, seed_postgres
-from tests.conftest import WAREHOUSE, Desk, load_registry, view_of
+from tests.conftest import POSTGRES_ADMIN, POSTGRES_READER, WAREHOUSE, Desk, load_registry, view_of
 
 pytestmark = pytest.mark.postgres
-
-ADMIN = os.environ.get(
-    "TEST_POSTGRES_ADMIN_DSN", "postgresql://metricpilot:metricpilot-dev@127.0.0.1:5433/metricpilot"
-)
-READER = os.environ.get(
-    "TEST_POSTGRES_READER_DSN", "postgresql://metricpilot_ro:reader-dev@127.0.0.1:5433/metricpilot"
-)
 
 
 @pytest.fixture
 async def postgres() -> AsyncIterator[PostgresEngine]:
     await seed_postgres(
-        ADMIN, schema="warehouse", reader="metricpilot_ro"
+        POSTGRES_ADMIN, schema="warehouse", reader="metricpilot_ro"
     )  # returns at once when it is up to date
-    engine = PostgresEngine(READER, "warehouse", pool_size=4)
+    engine = PostgresEngine(POSTGRES_READER, "warehouse", pool_size=4)
     yield engine
     await engine.close()
 
@@ -149,7 +141,7 @@ async def test_constructs_that_differ_between_engines(
     ],
 )
 async def test_the_reader_role_can_only_select(postgres: PostgresEngine, sql: str) -> None:
-    connection = await asyncpg.connect(READER)
+    connection = await asyncpg.connect(POSTGRES_READER)
     try:
         await connection.execute(
             "SET default_transaction_read_only = off"

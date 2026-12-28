@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -11,8 +12,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from sqlalchemy import Connection, Select, event, or_, select
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import load_only
 
@@ -22,6 +23,8 @@ from metricpilot.core.errors import ConflictError, NotFoundError, RecordUnreadab
 from metricpilot.core.jsonutil import jsonable, storable
 from metricpilot.governance.models import AuditEvent, AuditHead, Base, QueryRun, RunStep, VerifiedQuery
 from metricpilot.governance.seal import Sealer
+
+logger = logging.getLogger(__name__)
 
 RunStatus = Literal["RUNNING", "COMPLETED", "BLOCKED", "FAILED"]
 StepStatus = Literal["ok", "retry", "blocked", "failed"]
@@ -58,7 +61,8 @@ class Store:
         self._sqlite = parsed.get_backend_name() == "sqlite"
         if self._sqlite and parsed.database:
             Path(parsed.database).parent.mkdir(parents=True, exist_ok=True)
-        self._engine = create_async_engine(url)
+        # A server that was restarted leaves dead connections in the pool: ask before use.
+        self._engine = create_async_engine(url, pool_pre_ping=not self._sqlite)
         if self._sqlite:
             event.listen(self._engine.sync_engine, "connect", _prepare_sqlite)
             event.listen(self._engine.sync_engine, "begin", _begin_sqlite)
@@ -94,14 +98,14 @@ class Store:
     # -- runs ----------------------------------------------------------------------------------------------------------
 
     async def open_run(self, run: QueryRun) -> RunRecorder:
-        run.question = storable(run.question)
+        _clean(run)
         run.seal = self.sealer.of(run)
         async with self._writing() as session:
             session.add(run)
         return RunRecorder(self, run)
 
     async def add_step(self, step: RunStep, previous: str) -> None:
-        step.title, step.detail = storable(step.title), jsonable(step.detail)
+        _clean(step)
         step.seal = self.sealer.of(step, previous)
         async with self._writing() as session:
             session.add(step)
@@ -123,7 +127,7 @@ class Store:
 
     async def run(self, tenant_id: str, run_id: str) -> QueryRun:
         async with self._reading() as session:
-            run = await session.get(QueryRun, run_id)
+            run = await session.get(QueryRun, storable(run_id))
         if run is None or run.tenant_id != tenant_id:
             raise NotFoundError("there is no such run")
         return run
@@ -153,12 +157,13 @@ class Store:
     async def close_abandoned_runs(self) -> int:
         """A process that died leaves its run open. Nobody will finish it, so say so."""
         async with self._reading() as session:
-            open_runs = await session.scalars(
-                select(QueryRun).where(
+            found = await session.execute(
+                select(QueryRun.id, QueryRun.tenant_id).where(
                     QueryRun.status == "RUNNING", QueryRun.created_at < utcnow() - _ABANDONED_AFTER
                 )
             )
-            abandoned = [(run.id, run.tenant_id) for run in open_runs]
+            abandoned = found.all()
+        closed = 0
         for run_id, tenant_id in abandoned:
             stop = {
                 "stage": "service",
@@ -168,13 +173,18 @@ class Store:
             entry = Entry(
                 tenant_id, "service", "service", "run.failed", "run", run_id, {"code": "interrupted"}
             )
-            await self.finish_run(run_id, {"status": "FAILED", "finished_at": utcnow(), "stop": stop}, entry)
-        return len(abandoned)
+            changes = {"status": "FAILED", "finished_at": utcnow(), "stop": stop}
+            try:
+                await self.finish_run(run_id, changes, entry)
+                closed += 1
+            except (ValueError, TypeError):  # a damaged row is for the audit check, not a reason not to start
+                logger.exception("run %s cannot be read and stays open", run_id)
+        return closed
 
     # -- verified queries ----------------------------------------------------------------------------------------------
 
     async def add_verified(self, item: VerifiedQuery, entry: Entry) -> VerifiedQuery:
-        item.question, item.sql, item.note = storable(item.question), storable(item.sql), storable(item.note)
+        _clean(item)
         item.seal = self.sealer.of(item)
         entry.detail["seal"] = item.seal
         async with self._writing() as session:
@@ -192,14 +202,14 @@ class Store:
 
     async def verified_query(self, tenant_id: str, query_id: str) -> VerifiedQuery:
         async with self._reading() as session:
-            item = await session.get(VerifiedQuery, query_id)
+            item = await session.get(VerifiedQuery, storable(query_id))
         if item is None or item.tenant_id != tenant_id:
             raise NotFoundError("there is no such verified query")
         return item
 
     async def retire_verified(self, query_id: str, entry: Entry) -> VerifiedQuery:
         async with self._writing() as session:
-            item = await session.get(VerifiedQuery, query_id, with_for_update=True)
+            item = await session.get(VerifiedQuery, storable(query_id), with_for_update=True)
             if item is None or item.tenant_id != entry.tenant_id:
                 raise NotFoundError("there is no such verified query")
             if item.status != "active":
@@ -215,22 +225,18 @@ class Store:
     # -- audit trail ---------------------------------------------------------------------------------------------------
 
     async def record(self, entry: Entry) -> None:
-        for attempt in range(5):
-            try:
-                async with self._writing() as session:
-                    await self._append(session, entry)
-                return
-            except IntegrityError:  # another process wrote the first entry of this tenant at the same moment
-                if attempt == 4:
-                    raise
+        async with self._writing() as session:
+            await self._append(session, entry)
 
     async def _append(self, session: AsyncSession, entry: Entry) -> None:
-        head = await session.get(AuditHead, entry.tenant_id, with_for_update=True)
-        if head is None:
-            head = AuditHead(tenant_id=entry.tenant_id, length=0, last_seal="")
-            head.seal = self.sealer.of(head)
-            session.add(head)
+        head = await self._lock_head(session, entry.tenant_id)
         intact = self.sealer.holds(head)
+        ends = select(AuditEvent.seq, AuditEvent.seal).where(AuditEvent.tenant_id == entry.tenant_id)
+        last = (await session.execute(ends.order_by(AuditEvent.seq.desc()).limit(1))).first()
+        if last is not None and last.seq > head.length:
+            # Somebody removed the marker, put back an older one, or added entries behind it. The trail goes on after
+            # what is there, because no record at all would be worse, and the marker never gets a valid seal again.
+            head.length, head.last_seal, intact = last.seq, last.seal, False
         item = AuditEvent(
             tenant_id=entry.tenant_id,
             seq=head.length + 1,
@@ -239,14 +245,26 @@ class Store:
             role=entry.role,
             action=entry.action,
             subject_kind=entry.subject_kind,
-            subject_id=storable(entry.subject_id),
-            detail=jsonable(entry.detail),
+            subject_id=entry.subject_id,
+            detail=entry.detail,
         )
+        _clean(item)
         item.seal = self.sealer.of(item, head.last_seal)
         head.length, head.last_seal = item.seq, item.seal
         if intact:
             head.seal = self.sealer.of(head)
         session.add(item)
+
+    async def _lock_head(self, session: AsyncSession, tenant_id: str) -> AuditHead:
+        """The end marker of the trail. Two first entries at the same moment have to agree on one."""
+        head = await session.get(AuditHead, tenant_id, with_for_update=True)
+        if head is None:
+            first = AuditHead(tenant_id=tenant_id, length=0, last_seal="")
+            row = {"tenant_id": tenant_id, "length": 0, "last_seal": "", "seal": self.sealer.of(first)}
+            insert = sqlite.insert if self._sqlite else postgresql.insert
+            await session.execute(insert(AuditHead).values(row).on_conflict_do_nothing())
+            head = await session.get_one(AuditHead, tenant_id, with_for_update=True)
+        return head
 
     async def events(self, tenant_id: str, limit: int = 200) -> Sequence[AuditEvent]:
         """The latest entries, newest first."""
@@ -267,6 +285,7 @@ class Store:
 
         Read piece by piece, a run that finishes in between would contradict its own trail.
         """
+        run_id = None if run_id is None else storable(run_id)
         runs = select(QueryRun).where(QueryRun.tenant_id == tenant_id)
         steps = select(RunStep).where(RunStep.tenant_id == tenant_id)
         verified = select(VerifiedQuery).where(VerifiedQuery.tenant_id == tenant_id)
@@ -385,6 +404,14 @@ class RunRecorder:
         }
         self.run = await self._store.finish_run(self.run.id, changes, entry)
         return self.run
+
+
+def _clean(record: Base) -> None:
+    """Before sealing: what the database cannot store, it would give back as something else."""
+    for column in record.__table__.columns:
+        value = getattr(record, column.name)
+        if isinstance(value, str | dict | list):
+            setattr(record, column.name, _as_stored(value))
 
 
 def _as_stored(value: Any) -> Any:

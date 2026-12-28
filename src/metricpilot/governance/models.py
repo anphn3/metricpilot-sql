@@ -10,10 +10,9 @@ from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import JSON, Boolean, Date, DateTime, Float, Integer, String, Text
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-_JSON = JSON().with_variant(JSONB(), "postgresql")
+_JSON = JSON()  # not JSONB: that rewrites -0.0 and 1e16, and a seal covers a number the way it was written
 _TIME = DateTime(timezone=True)
 
 
