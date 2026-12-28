@@ -9,11 +9,25 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Date, DateTime, Dialect, Float, Integer, String, Text, TypeDecorator
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from metricpilot.core.clock import as_utc
+
 _JSON = JSON()  # not JSONB: that rewrites -0.0 and 1e16, and a seal covers a number the way it was written
-_TIME = DateTime(timezone=True)
+
+
+class _Time(TypeDecorator[datetime]):
+    """Comes back in UTC. SQLite drops the zone, and a browser would take what is left for local time."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_result_value(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        return as_utc(value) if value is not None else None
+
+
+_TIME = _Time()
 
 
 class Base(DeclarativeBase):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -80,6 +81,10 @@ async def test_only_a_lead_can_put_a_query_into_memory(api: Client) -> None:
     approved = await api.call("tomas.ruiz", "POST", "/verified-queries", json=body)
     assert (approved.status_code, approved.json()["changed_since"]) == (201, [])
     assert (await api.call("tomas.ruiz", "POST", "/verified-queries", json=body)).status_code == 409
+    [listed] = (await api.call("tomas.ruiz", "GET", "/verified-queries")).json()["verified_queries"]
+    assert datetime.fromisoformat(listed["approved_at"]).utcoffset() == timedelta(
+        0
+    )  # not left to the browser
     assert (await api.ask("maya.chen", "What is our ARR?"))["verified_query_id"] == approved.json()["id"]
     hidden = (await api.call("devon.price", "GET", "/verified-queries")).json()
     assert (hidden["verified_queries"], hidden["hidden"]) == ([], 1)

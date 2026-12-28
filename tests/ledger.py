@@ -89,7 +89,7 @@ class PostgresLedger(Ledger):
     def something(self, kind: Any) -> Any:
         if isinstance(kind, JSON):
             return '{"added": true}'
-        return utcnow() if isinstance(kind, DateTime) else "null-no-more"
+        return utcnow() if isinstance(getattr(kind, "impl", kind), DateTime) else "null-no-more"
 
     async def sql(self, statement: str, *values: Any) -> list[tuple[Any, ...]]:
         number = itertools.count(1)
