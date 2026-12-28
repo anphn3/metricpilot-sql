@@ -43,7 +43,7 @@ function Whole({ trace: { run, steps, seals } }: { trace: TraceData }) {
     <div className="grid gap-6">
       <header className="grid gap-1 border-b border-line pb-5">
         <h1 className="text-xl wrap-anywhere">{run.question}</h1>
-        <p className="flex flex-wrap gap-x-6 gap-y-1 text-soft">
+        <p className="flex flex-wrap items-baseline gap-x-6 gap-y-1 text-soft">
           <Outcome status={run.status} code={run.stop?.code} />
           <span>
             {name(run.user_id)}, {moment(run.created_at)}
@@ -57,7 +57,7 @@ function Whole({ trace: { run, steps, seals } }: { trace: TraceData }) {
               Restricted data opened for: {run.purpose}
             </Marked>
           )}
-          <Link href={`/copilot?run=${run.id}`} className="link text-ink">
+          <Link href={`/copilot?run=${run.id}`} className="link alone text-ink">
             {run.status === "COMPLETED" ? "Open the answer" : "Open the refusal"}
           </Link>
         </p>
@@ -143,7 +143,7 @@ function Packet({ runId }: { runId: string }) {
         <button type="button" className="button" onClick={() => save("json")}>
           Download the audit packet
         </button>
-        <button type="button" className="link px-1 text-soft hover:text-ink" onClick={() => save("markdown")}>
+        <button type="button" className="link alone px-1 text-soft hover:text-ink" onClick={() => save("markdown")}>
           As Markdown
         </button>
         {problem && (
@@ -247,7 +247,7 @@ function Linking({ detail }: { detail: Loose }) {
         <ul className="border-t border-line">
           {(detail.tables as { name: string; via: string; columns: string[] }[]).map((table) => (
             <li key={table.name} className="grid grid-cols-[11rem_minmax(0,1fr)] gap-x-4 border-b border-line py-2">
-              <Link href={`/catalog?view=tables&table=${table.name}`} className="link justify-self-start font-mono text-sm">
+              <Link href={`/catalog?view=tables&table=${table.name}`} className="link alone justify-self-start font-mono text-sm">
                 {table.name}
               </Link>
               <span className="text-soft">
@@ -318,7 +318,9 @@ function Planning({ detail }: { detail: Loose }) {
       {detail.prompt && (
         <details className="mt-6">
           <summary className="font-semibold">The prompt</summary>
-          <pre className="sql-code mt-2 max-h-96 whitespace-pre-wrap">{detail.prompt}</pre>
+          <pre className="sql-code max-h-96 overflow-y-auto whitespace-pre-wrap" tabIndex={0} role="region" aria-label="The prompt">
+            {detail.prompt}
+          </pre>
         </details>
       )}
     </>

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import type { ApiError } from "@/lib/api";
@@ -19,6 +20,15 @@ export function Failure({ what, error, retry }: { what: string; error: ApiError;
         <p className="mt-1 text-soft">
           Start it with <code className="font-mono text-sm text-ink">make api</code> or{" "}
           <code className="font-mono text-sm text-ink">docker compose up</code>.
+        </p>
+      )}
+      {error.code === "interrupted" && (
+        <p className="mt-1 text-soft">
+          The service finishes the question without this page. Its answer will be the newest of{" "}
+          <Link href="/traces" className="link text-ink">
+            your runs
+          </Link>
+          .
         </p>
       )}
       {retry && (

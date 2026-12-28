@@ -20,7 +20,7 @@ export function Ask() {
   const router = useRouter();
   const runId = useSearchParams().get("run");
   const [asking, setAsking] = useState<{ question: string; steps: StepLine[] } | null>(null);
-  const [problem, setProblem] = useState<ApiError | null>(null);
+  const [problem, setProblem] = useState<{ what: string; error: ApiError } | null>(null);
   const kept = runId ? answered.get(`${token} ${runId}`) : undefined;
   const loaded = useApi<Run>(runId && !kept ? `/api/v1/runs/${encodeURIComponent(runId)}` : null);
   const run = kept ?? loaded.data;
@@ -28,14 +28,17 @@ export function Ask() {
   const put = async (question: string, purpose?: string) => {
     setProblem(null);
     setAsking({ question, steps: [] });
+    let begun = false;
     try {
-      const found = await ask(token, { question, ...(purpose ? { reveal: true, purpose } : {}) }, (step) =>
-        setAsking((now) => now && { ...now, steps: [...now.steps, step] }),
-      );
+      const found = await ask(token, { question, ...(purpose ? { reveal: true, purpose } : {}) }, (step) => {
+        begun = true;
+        setAsking((now) => now && { ...now, steps: [...now.steps, step] });
+      });
       answered.set(`${token} ${found.id}`, found);
       router.push(`/copilot?run=${found.id}`, { scroll: false });
     } catch (reason) {
-      setProblem(reason instanceof ApiError ? reason : new ApiError(0, "unknown", String(reason)));
+      const error = reason instanceof ApiError ? reason : new ApiError(0, "unknown", String(reason));
+      setProblem({ what: begun ? "The answer did not arrive" : "The question was not asked", error });
     } finally {
       setAsking(null);
     }
@@ -44,7 +47,7 @@ export function Ask() {
   return (
     <div className="grid gap-6">
       <Question key={`question ${run?.id}`} first={run?.question ?? asking?.question ?? ""} busy={asking !== null} onAsk={put} />
-      {problem && <Failure what="The question was not asked" error={problem} />}
+      {problem && <Failure {...problem} />}
       {asking ? (
         <Progress steps={asking.steps} />
       ) : run ? (

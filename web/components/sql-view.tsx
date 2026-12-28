@@ -119,7 +119,7 @@ function Skipped({ count }: { count: number }) {
 export function Ticked({ text }: { text: string }) {
   return text.split("`").map((part, at) =>
     at % 2 ? (
-      <code key={at} className="font-mono text-[0.93em]">
+      <code key={at} className="font-mono">
         {part}
       </code>
     ) : (

@@ -50,7 +50,7 @@ export function Catalog() {
       </header>
       {view === "queries" ? (
         queries.data ? (
-          <Queries {...queries.data} reload={queries.reload} />
+          <Queries {...queries.data} metrics={data?.metrics ?? []} reload={queries.reload} />
         ) : queries.error ? (
           <Failure what="The approved queries did not load" error={queries.error} retry={queries.reload} />
         ) : (
@@ -103,7 +103,7 @@ function Metrics({ catalog, name }: { catalog: Definitions; name: string | null 
         </ul>
       </nav>
       <div className={name ? "" : "max-lg:hidden"}>
-        <Link href="/catalog" scroll={false} className="link mb-4 inline-block lg:hidden">
+        <Link href="/catalog" scroll={false} className="link alone mb-4 lg:hidden">
           All metrics
         </Link>
         {metric ? (
@@ -151,7 +151,7 @@ function Definition({ metric, catalog }: { metric: Metric; catalog: Definitions 
               <ul key="reads">
                 {Object.keys(metric.reads).map((table) => (
                   <li key={table}>
-                    <Link href={`/catalog?view=tables&table=${table}`} className="link">
+                    <Link href={`/catalog?view=tables&table=${table}`} className="link alone">
                       {catalog.tables.find((item) => item.name === table)?.label ?? table}
                     </Link>
                   </li>
@@ -315,7 +315,14 @@ function TableDetail({ table, catalog }: { table: Table; catalog: Definitions })
 
 // -- approved queries -------------------------------------------------------------------------------------------------------
 
-function Queries({ verified_queries: queries, hidden, reload }: { verified_queries: VerifiedQuery[]; hidden: number; reload: () => void }) {
+interface QueriesProps {
+  verified_queries: VerifiedQuery[];
+  hidden: number;
+  metrics: Metric[];
+  reload: () => void;
+}
+
+function Queries({ verified_queries: queries, hidden, metrics, reload }: QueriesProps) {
   const { me } = useSession();
   const approves = me.permissions.includes("approve_verified_queries");
   return (
@@ -329,7 +336,7 @@ function Queries({ verified_queries: queries, hidden, reload }: { verified_queri
         <ul className="border-t border-line">
           {queries.map((query) => (
             <li key={query.id} id={query.id} className="scroll-mt-16 border-b border-line">
-              <Query query={query} approves={approves} reload={reload} />
+              <Query query={query} metrics={metrics} approves={approves} reload={reload} />
             </li>
           ))}
         </ul>
@@ -346,9 +353,10 @@ function standing(query: VerifiedQuery, name: (userId: string) => string): { tex
   return { text: "Answers this question without a model", bad: false };
 }
 
-function Query({ query, approves, reload }: { query: VerifiedQuery; approves: boolean; reload: () => void }) {
+function Query({ query, metrics, approves, reload }: { query: VerifiedQuery; metrics: Metric[]; approves: boolean; reload: () => void }) {
   const { me, token } = useSession();
   const [problem, setProblem] = useState("");
+  const [sure, setSure] = useState(false);
   const name = useNames();
   const { text, bad } = standing(query, name);
   const annotated = useMemo(() => annotate(query.sql, { organization: me.tenant_name }), [query.sql, me.tenant_name]);
@@ -363,27 +371,39 @@ function Query({ query, approves, reload }: { query: VerifiedQuery; approves: bo
   };
   return (
     <details>
-      <summary className="grid gap-x-6 py-3 hover:bg-wash md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_max-content]">
+      <summary className="grid gap-x-6 md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_max-content]">
         <span className="font-semibold">{query.question}</span>
         <span className={bad ? "text-warn" : "text-soft"}>{text}</span>
         <span className="text-soft tabular-nums">
           {name(query.approved_by)}, {moment(query.approved_at)}
         </span>
       </summary>
-      <div className="grid gap-4 pb-6">
+      <div className="grid gap-4 ps-5 pb-6">
         {query.note && <p className="max-w-prose">{query.note}</p>}
         <p className="text-soft">
           Asked by {name(query.asked_by)}
           {query.edited && ", edited before the approval"}
-          {query.metrics.length > 0 && `. It answers with ${list(query.metrics)}`}.
+          {query.metrics.length > 0 && `. It rests on ${list(query.metrics.map((id) => metrics.find((one) => one.name === id)?.label ?? id))}`}.
         </p>
         <SqlView of={annotated} label="Approved SQL" />
         <div className="flex flex-wrap items-center gap-3">
-          {approves && query.status === "active" && (
-            <button type="button" className="button" onClick={retire}>
-              Retire this query
-            </button>
-          )}
+          {approves &&
+            query.status === "active" &&
+            (sure ? (
+              <>
+                <p>The model answers this question again from then on.</p>
+                <button type="button" className="button button-main" onClick={retire}>
+                  Retire it
+                </button>
+                <button type="button" className="button" autoFocus onClick={() => setSure(false)}>
+                  Keep it
+                </button>
+              </>
+            ) : (
+              <button type="button" className="button" onClick={() => setSure(true)}>
+                Retire this query
+              </button>
+            ))}
           <CopyButton text={query.sql} />
           {problem && (
             <p role="alert" className="text-bad">

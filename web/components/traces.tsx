@@ -107,7 +107,7 @@ function Runs({ runs, everyone }: { runs: RunRow[]; everyone: boolean }) {
           <tr key={run.id} className="hover:bg-wash max-md:flex max-md:flex-wrap max-md:gap-x-4 max-md:border-b max-md:border-line max-md:py-3 max-md:*:border-0 max-md:*:p-0">
             <td className="whitespace-nowrap text-soft">{moment(run.created_at)}</td>
             <td className="w-full max-md:order-first md:max-w-0">
-              <Link href={`/traces/${run.id}`} className="block truncate font-semibold hover:underline">
+              <Link href={`/traces/${run.id}`} className="block min-h-6 truncate font-semibold hover:underline">
                 {run.question}
               </Link>
               <span className="block truncate text-soft">{run.headline ?? ended(run)}</span>

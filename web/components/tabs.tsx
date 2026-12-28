@@ -11,7 +11,7 @@ export function Tabs({ label, items }: { label: string; items: { href: string; n
               href={href}
               scroll={false}
               aria-current={here ? "page" : undefined}
-              className="block border-b-2 border-transparent py-2 text-soft hover:text-ink aria-[current=page]:border-ink aria-[current=page]:text-ink"
+              className="block min-w-6 border-b-2 border-transparent py-2 text-soft hover:text-ink aria-[current=page]:border-ink aria-[current=page]:text-ink"
             >
               {name}
               {count !== undefined && <span className="ms-1.5 text-soft tabular-nums">{count}</span>}

@@ -72,7 +72,7 @@ function Workbench({ catalog }: { catalog: Catalog }) {
   }, [address]);
 
   return (
-    <div className="grid gap-x-10 gap-y-8 lg:grid-cols-[19rem_minmax(0,1fr)]">
+    <div className="grid gap-x-10 gap-y-8 lg:grid-cols-[19rem_minmax(0,1fr)] xl:grid-cols-[23rem_minmax(0,1fr)]">
       <Controls catalog={catalog} metric={metric} draft={draft} onChange={setDraft} />
       <section aria-label="What it would change" aria-busy={found?.loading} className={found?.loading && found.data ? "opacity-60 transition-opacity" : ""}>
         {!what || !found ? (
@@ -158,7 +158,7 @@ function Controls({ catalog, metric, draft, onChange }: { catalog: Catalog; metr
                     />
                     <span>
                       {rule.reason}
-                      <code className="block truncate font-mono text-xs text-soft" title={rule.sql}>
+                      <code className="block font-mono text-xs wrap-anywhere text-soft">
                         {rule.sql}
                       </code>
                     </span>
@@ -375,12 +375,12 @@ function Broken({ found, column }: { found: Simulation; column: string }) {
           {found.metrics.map((metric) => (
             <li key={metric.name} className="border-b border-line">
               <details>
-                <summary className="grid gap-x-6 py-2.5 hover:bg-wash sm:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)]">
+                <summary className="grid items-baseline gap-x-6 sm:grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)]">
                   <EffectWord effect={metric.effect} />
                   <span className="font-semibold">{metric.label}</span>
                   <span className="text-soft">{metric.message}</span>
                 </summary>
-                <div className="pb-5">
+                <div className="ps-5 pb-5">
                   <DiffView lines={metric.diff} label={`Lines of ${metric.label} that use the column`} />
                 </div>
               </details>
@@ -426,7 +426,7 @@ function Affected({ query }: { query: QueryImpact }) {
   const name = useNames();
   return (
     <details>
-      <summary className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 py-2.5 hover:bg-wash">
+      <summary className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-x-4">
         <EffectWord effect={query.effect} />
         <span>
           <span className="block font-semibold">{query.question}</span>
@@ -436,7 +436,7 @@ function Affected({ query }: { query: QueryImpact }) {
           </span>
         </span>
       </summary>
-      <div className="grid gap-3 pb-5">
+      <div className="grid gap-3 ps-5 pb-5">
         <p className="text-soft">
           Approved by {name(query.approved_by)}.{query.needs_approval && " It would need a new approval."}{" "}
           <Link href={`/catalog?view=queries#${query.id}`} className="link">

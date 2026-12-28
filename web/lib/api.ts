@@ -62,9 +62,10 @@ export async function ask(
 ): Promise<Run> {
   const response = await send(token, "/api/v1/query/stream", { method: "POST", body });
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  const interrupted = () => new ApiError(0, "interrupted", "The connection ended before the answer was complete.");
   let rest = "";
   for (;;) {
-    const { value, done } = await reader.read();
+    const { value, done } = await reader.read().catch(() => Promise.reject(interrupted()));
     rest += value ?? "";
     const lines = rest.split("\n");
     rest = lines.pop() ?? "";
@@ -75,7 +76,7 @@ export async function ask(
       if (found.run) return found.run;
       if (found.error) throw new ApiError(500, found.error.code, found.error.message);
     }
-    if (done) throw new ApiError(0, "unreachable", "The connection ended before the answer was complete.");
+    if (done) throw interrupted();
   }
 }
 

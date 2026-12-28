@@ -33,7 +33,7 @@ async function ask(page: Page, question: string) {
 }
 
 for (const [path, title] of PAGES) {
-  for (const width of [375, 768, 1440, 1920]) {
+  for (const width of [320, 768, 1440, 1920]) {
     test(`${path} fits a window of ${width} px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(path);
@@ -93,6 +93,24 @@ test("a longer window moves the metric, and the address keeps the change", async
   await expect(page.getByText("+1.89 points")).toBeVisible();
 });
 
+test("an approved query answers for the model until it is retired", async ({ page }) => {
+  await signIn(page, "hospital-ops/marcus.webb");
+  await ask(page, "Bed occupancy by month");
+  await page.getByRole("button", { name: "Approve for reuse" }).click();
+  await page.getByLabel("Why it is right").fill("Same numbers as the bed report.");
+  await page.getByRole("button", { name: "Approve the query" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await ask(page, "Bed occupancy by month");
+  await expect(page.getByText(/No model was asked/)).toBeVisible();
+
+  await page.goto("/catalog?view=queries");
+  await page.locator("summary", { hasText: "Answers this question" }).filter({ hasText: "Bed occupancy" }).click();
+  await page.getByRole("button", { name: "Retire this query" }).click();
+  await page.getByRole("button", { name: "Retire it" }).click();
+  await expect(page.locator("summary", { hasText: "Answers this question" }).filter({ hasText: "Bed occupancy" })).toHaveCount(0);
+  await expect(page.locator("summary", { hasText: "Retired by Marcus Webb" }).first()).toBeVisible();
+});
+
 test("another person sees other data", async ({ page }) => {
   await signIn(page, "saas-analytics/devon.price");
   await page.goto("/catalog?view=tables");
@@ -100,6 +118,22 @@ test("another person sees other data", async ({ page }) => {
   await expect(page.locator("main")).not.toContainText("tbl_emp_hr_comp");
   await page.goto("/simulator");
   await expect(page.getByText(/may not do that/)).toBeVisible();
+});
+
+base("an answer that breaks off halfway is not called a question that was never asked", async ({ page }) => {
+  const step = { seq: 1, state: "SCHEMA_LINK", attempt: 1, status: "ok", title: "3 tables", offset_ms: 0, latency_ms: 4 };
+  await page.route("**/api/v1/query/stream", (route) => route.fulfill({ body: `${JSON.stringify({ step })}\n`, headers: { "access-control-allow-origin": "*" } }));
+  await page.goto("/copilot");
+  await page.getByRole("textbox", { name: /^Ask about/ }).fill("Bed occupancy by month");
+  await page.keyboard.press("Enter");
+  const alert = page.getByRole("alert").filter({ hasText: /\S/ });
+  await expect(alert).toContainText("The answer did not arrive");
+  await expect(alert.getByRole("link", { name: "your runs" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: /^Ask about/ })).toHaveValue("Bed occupancy by month");
+
+  await page.route("**/api/v1/query/stream", (route) => route.abort());
+  await page.getByRole("button", { name: /^Ask/ }).click();
+  await expect(alert).toContainText("The question was not asked");
 });
 
 test("the keyboard is enough", async ({ page }) => {
