@@ -47,7 +47,6 @@ _DUCKDB_CONFIG: dict[str, str | bool | int | float | list[str]] = {
 class Execution:
     result: ResultSet
     elapsed_ms: float
-    plan_rows: int  # the planner's largest row estimate
 
 
 class WarehouseEngine(Protocol):
@@ -66,11 +65,16 @@ def _settled(result: ResultSet, query: GovernedQuery) -> ResultSet:
     return result if query.ordered else result.in_order()
 
 
-def _too_expensive(estimate: int, query: GovernedQuery) -> WarehouseError:
-    return WarehouseError(
-        f"The planner expects {estimate:,} rows in one step; the limit is {query.max_plan_rows:,}. "
+def _check_estimate(estimate: int, query: GovernedQuery) -> None:
+    """The number itself goes to the log only. It is made from statistics of whole tables, so whoever sees it can work
+    out how many rows the other organizations have."""
+    if estimate <= query.max_plan_rows:
+        return
+    logger.info("refused a plan of %d rows in one step; the limit is %d", estimate, query.max_plan_rows)
+    raise WarehouseError(
+        f"The planner expects more than {query.max_plan_rows:,} rows in one step. "
         "Filter earlier or join on a more selective key.",
-        details={"kind": "too_expensive", "plan_rows": estimate},
+        details={"kind": "too_expensive"},
     )
 
 
@@ -94,11 +98,11 @@ class DuckDBEngine:
     async def run(self, query: GovernedQuery) -> Execution:
         async with self._slots:
             started = time.perf_counter()
-            estimate, names, rows = await asyncio.to_thread(self._execute, query)
+            names, rows = await asyncio.to_thread(self._execute, query)
             elapsed = (time.perf_counter() - started) * 1000
-        return Execution(_settled(build_result(names, rows), query), elapsed, estimate)
+        return Execution(_settled(build_result(names, rows), query), elapsed)
 
-    def _execute(self, query: GovernedQuery) -> tuple[int, list[str], list[tuple[Any, ...]]]:
+    def _execute(self, query: GovernedQuery) -> tuple[list[str], list[tuple[Any, ...]]]:
         cursor = self._connection.cursor()
         done = threading.Event()
 
@@ -116,15 +120,15 @@ class DuckDBEngine:
             estimate = _largest(
                 plan, "children", lambda node: node.get("extra_info", {}).get("Estimated Cardinality")
             )
-            if estimate > query.max_plan_rows:
-                raise _too_expensive(estimate, query)
+            _check_estimate(estimate, query)
             cursor.execute(query.sql)
-            return estimate, [column[0] for column in cursor.description], cursor.fetchall()
+            return [column[0] for column in cursor.description], cursor.fetchall()
         except duckdb.InterruptException as exc:
             raise _timed_out(query) from exc
+        except _DUCKDB_ON_THE_STATEMENT as exc:
+            raise _repeated(exc, query) from exc
         except duckdb.Error as exc:
-            message = _without_data(_first_line(exc), query.sql)
-            raise WarehouseError(message, details={"kind": type(exc).__name__}) from exc
+            raise _in_our_words(exc) from None
         finally:
             done.set()
             watchdog.join()  # it must not touch the cursor once that is closed
@@ -184,8 +188,7 @@ class PostgresEngine:
                 estimate = _largest(
                     [item["Plan"] for item in plan], "Plans", lambda node: node.get("Plan Rows")
                 )
-                if estimate > query.max_plan_rows:
-                    raise _too_expensive(estimate, query)
+                _check_estimate(estimate, query)
                 statement = await connection.prepare(query.sql)
                 records = await statement.fetch()
                 names = [attribute.name for attribute in statement.get_attributes()]
@@ -193,12 +196,13 @@ class PostgresEngine:
             raise _timed_out(query) from exc
         except asyncpg.PostgresConnectionError as exc:
             raise WarehouseUnavailableError(f"lost the warehouse connection: {_first_line(exc)}") from exc
+        except asyncpg.exceptions.SyntaxOrAccessError as exc:
+            raise _repeated(exc, query) from exc
         except asyncpg.PostgresError as exc:
-            message = _without_data(_first_line(exc), query.sql)
-            raise WarehouseError(message, details={"kind": type(exc).__name__}) from exc
+            raise _in_our_words(exc) from None
         elapsed = (time.perf_counter() - started) * 1000
         result = build_result(names, [tuple(record) for record in records])
-        return Execution(_settled(result, query), elapsed, estimate)
+        return Execution(_settled(result, query), elapsed)
 
     async def ping(self) -> str:
         pool = await self._connected()
@@ -227,13 +231,54 @@ def _first_line(exc: BaseException) -> str:
     return lines[0][:400] if lines else type(exc).__name__
 
 
-_QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"|(?<![\w.])-?\d+(?:\.\d+)?(?![\w.])")
+# -- what an error may say ------------------------------------------------------------------------------------------------
+#
+# The message goes to the model, into the trace and to the reader. One about the text of the statement is found before
+# a row is read and may be repeated. Any other can carry a cell: `Could not convert string 'Rosa Diaz' to INT32`,
+# `Overflow in multiplication of INT64 (27 * 9000000000000000000)`. Blanking the values is not enough, because a query
+# can be written so that its own text contains every value that might come up. So those are replaced as a whole.
+
+_DUCKDB_ON_THE_STATEMENT = (
+    duckdb.BinderException,
+    duckdb.CatalogException,
+    duckdb.ParserException,
+    duckdb.SyntaxException,
+)
+_CONVERSION = "The data holds a value that does not fit the type the query converts it to."
+_RANGE = "A calculation on the data leaves the range of its type. Convert to a wider type before calculating."
+_MEMORY = "The query needs more memory than one query may use."
+_UNSUPPORTED = "The database does not support a construct that the query uses."
+DATA_ERRORS = {
+    "ConversionException": _CONVERSION,
+    "InvalidTextRepresentationError": _CONVERSION,
+    "InvalidDatetimeFormatError": _CONVERSION,
+    "DatetimeFieldOverflowError": _CONVERSION,
+    "OutOfRangeException": _RANGE,
+    "NumericValueOutOfRangeError": _RANGE,
+    "DivisionByZeroError": "The query divides by zero. Write NULLIF(divisor, 0) for the divisor.",
+    "InvalidInputException": "A function got a value that it cannot work with, or a subquery in the place of one value "
+    "returned several rows.",
+    "CardinalityViolationError": "A subquery in the place of one value returned several rows.",
+    "OutOfMemoryException": _MEMORY,
+    "OutOfMemoryError": _MEMORY,
+    "NotImplementedException": _UNSUPPORTED,
+    "FeatureNotSupportedError": _UNSUPPORTED,
+}
+_QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
 
 
-def _without_data(message: str, sql: str) -> str:
-    """`Could not convert string 'Rosa Diaz' to INT32` would carry a cell to the model and into the trace. Whatever
-    a message quotes stays only if the query says it too."""
-    return _QUOTED.sub(lambda match: match[0] if match[0].strip("'\"") in sql else "…", message)
+def _repeated(exc: Exception, query: GovernedQuery) -> WarehouseError:
+    """With the names that the query uses itself. Others would be suggestions, and might be of hidden columns."""
+    message = _QUOTED.sub(
+        lambda name: name[0] if name[0].strip("'\"") in query.sql else "…", _first_line(exc)
+    )
+    return WarehouseError(message, details={"kind": type(exc).__name__})
+
+
+def _in_our_words(exc: Exception) -> WarehouseError:
+    kind = type(exc).__name__
+    message = DATA_ERRORS.get(kind, "The database could not finish the query on the data it holds.")
+    return WarehouseError(message, details={"kind": kind})
 
 
 def build_engine(settings: Settings) -> WarehouseEngine:

@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from metricpilot.core.errors import ConfigError, WarehouseError, WarehouseTimeoutError
-from metricpilot.sql.engine import DuckDBEngine, _without_data
+from metricpilot.sql.engine import DATA_ERRORS, DuckDBEngine
 from metricpilot.sql.resultset import build_result
 from metricpilot.sql.sandbox import GovernedQuery
 from scripts.seed_warehouses import seed_fingerprint
@@ -78,9 +78,11 @@ async def test_a_deadline_between_two_statements_still_counts(engine: DuckDBEngi
 
 async def test_a_plan_over_the_limit_never_starts(engine: DuckDBEngine) -> None:
     bomb = "SELECT COUNT(*) FROM tbl_inv_ledg a JOIN tbl_inv_ledg b ON a.ccy_cd = b.ccy_cd JOIN tbl_inv_ledg c ON c.ccy_cd = b.ccy_cd"
-    with pytest.raises(WarehouseError, match="planner expects") as caught:
+    with pytest.raises(WarehouseError, match="planner expects more than 5,000,000 rows") as caught:
         await engine.run(raw(bomb, max_plan_rows=5_000_000))
-    assert caught.value.details["kind"] == "too_expensive"
+    assert caught.value.details == {
+        "kind": "too_expensive"
+    }  # not by how much: other customers' rows count too
 
 
 async def test_a_key_join_on_a_low_cardinality_column_is_caught_by_the_planner(
@@ -128,33 +130,36 @@ def test_values_of_both_engines_end_up_the_same() -> None:
     assert result.rows[1] == [None] * 8
 
 
+EVERY_NUMBER = " ".join(map(str, range(100)))
+
+
 @pytest.mark.parametrize(
-    ("message", "sql", "shown"),
+    ("expression", "said"),
     [
-        (
-            "Conversion Error: Could not convert string 'Rosa Diaz' to INT32",
-            "SELECT CAST(x AS INT) FROM t",
-            "Conversion Error: Could not convert string … to INT32",
-        ),
-        (
-            'invalid input syntax for type integer: "1984-02-11"',
-            "SELECT CAST(x AS INT) FROM t",
-            "invalid input syntax for type integer: …",
-        ),
-        (
-            "Out of Range Error: Overflow in multiplication of INT32 (91823 * 40000)!",
-            "SELECT x * 40000 FROM t",
-            "Out of Range Error: Overflow in multiplication of INT32 (… * 40000)!",
-        ),
-        (
-            'Binder Error: column "prio_cd" must appear in the GROUP BY clause',
-            "SELECT prio_cd, COUNT(*) FROM t",
-            'Binder Error: column "prio_cd" must appear in the GROUP BY clause',
-        ),
+        ("SUM(gap_days * 9000000000000000000)", "leaves the range"),
+        ("SUM(CAST(gap_days AS DECIMAL(2, 1)))", "does not fit the type"),
+        ("SUM(CAST(idx_enc_id AS INTEGER))", "does not fit the type"),
+        ("MAX((SELECT gap_days FROM his_readm_lnk))", "several rows"),
     ],
 )
-def test_an_error_message_repeats_only_what_the_query_says(message: str, sql: str, shown: str) -> None:
-    assert _without_data(message, sql) == shown
+async def test_an_error_about_the_data_names_no_value(
+    engine: DuckDBEngine, expression: str, said: str
+) -> None:
+    """The database quotes the cell it failed on. The statement contains every number that could be quoted, so hiding
+    only what it does not contain would hide nothing."""
+    with pytest.raises(WarehouseError, match=said) as caught:
+        await engine.run(raw(f"SELECT {expression} AS n, '{EVERY_NUMBER}' AS numbers FROM his_readm_lnk"))
+    assert caught.value.message in DATA_ERRORS.values()
+    assert caught.value.__suppress_context__  # a logged traceback would carry the cell as well
+
+
+async def test_an_error_about_the_statement_repeats_only_the_names_in_it(engine: DuckDBEngine) -> None:
+    with pytest.raises(WarehouseError, match='"prio_cd" must appear in the GROUP BY clause'):
+        await engine.run(raw("SELECT prio_cd, COUNT(*) FROM tbl_supp_tkt_log"))
+    with pytest.raises(WarehouseError) as caught:
+        await engine.run(raw("SELECT * FROM his_pat_mst"))
+    assert "his_pat_mst " in caught.value.message
+    assert "his_pat_mstr" not in caught.value.message
 
 
 async def test_a_failed_conversion_does_not_show_the_value(desk: Callable[..., Desk]) -> None:

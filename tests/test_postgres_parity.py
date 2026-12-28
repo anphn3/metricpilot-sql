@@ -12,7 +12,7 @@ import pytest
 
 from metricpilot.core.errors import WarehouseError, WarehouseTimeoutError
 from metricpilot.semantic.compiler import compile_kpi
-from metricpilot.sql.engine import DuckDBEngine, PostgresEngine
+from metricpilot.sql.engine import DATA_ERRORS, DuckDBEngine, PostgresEngine
 from metricpilot.sql.resultset import Cell, ResultSet
 from metricpilot.sql.sandbox import GovernedQuery
 from scripts.seed_warehouses import seed_fingerprint, seed_postgres
@@ -165,3 +165,22 @@ async def test_deadline_and_errors(postgres: PostgresEngine) -> None:
         await postgres.run(raw("SELECT nope FROM tbl_plan_cat"))
     assert caught.value.repairable
     assert (await postgres.run(raw("SELECT 1 AS a"))).result.rows == [[1]]
+
+
+@pytest.mark.parametrize(
+    ("expression", "said"),
+    [
+        ("SUM(gap_days * 9000000000000000000)", "leaves the range"),
+        ("SUM(CAST(gap_days AS DECIMAL(2, 1)))", "leaves the range"),
+        ("SUM(CAST(idx_enc_id AS INTEGER))", "does not fit the type"),
+        ("SUM(1 / (gap_days - 7))", "divides by zero"),
+        ("MAX((SELECT gap_days FROM his_readm_lnk))", "several rows"),
+    ],
+)
+async def test_an_error_about_the_data_names_no_value(
+    postgres: PostgresEngine, expression: str, said: str
+) -> None:
+    sql = f"SELECT {expression} AS n FROM his_readm_lnk"
+    with pytest.raises(WarehouseError, match=said) as caught:
+        await postgres.run(GovernedQuery(sql, "SELECT 1", "postgres", 5000, 10**9))
+    assert caught.value.message in DATA_ERRORS.values()

@@ -278,7 +278,7 @@ async def test_small_groups_leave_no_trace(office: Office) -> None:
     stored = json.dumps([run.result, run.answer, run.verdict, run.stop, steps], default=str)
     assert hidden not in stored
     by_state = {step.state: step.detail for step in await office.store.steps(run.id)}
-    assert set(by_state["EXECUTE"]) == {"dialect", "sql", "rows", "plan_rows", "warehouse_ms", "truncated"}
+    assert set(by_state["EXECUTE"]) == {"dialect", "sql", "rows", "warehouse_ms", "truncated"}
     assert run.verdict is not None
     assert by_state["AST_VALIDATE"]["k_anonymity"] == run.verdict["k_anonymity"]  # how, but not whom
 

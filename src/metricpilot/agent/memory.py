@@ -50,6 +50,11 @@ def usable(items: Sequence[VerifiedQuery], view: AccessView) -> list[VerifiedQue
     return [item for item in items if readable(item, view) and not changed_since(item, view.tenant)]
 
 
+def stale(items: Sequence[VerifiedQuery], view: AccessView) -> list[VerifiedQuery]:
+    """Those that would have helped before a definition changed."""
+    return [item for item in items if readable(item, view) and changed_since(item, view.tenant)]
+
+
 def exemplars(items: Sequence[VerifiedQuery]) -> list[Exemplar]:
     return [Exemplar(item.id, item.question, tuple(item.tables)) for item in items]
 

@@ -330,7 +330,7 @@ class _Run:
                 "hits": [hit.model_dump() for hit in linked.hits],
                 "embedder": linked.embedder,
                 "reranker": linked.reranker,
-                "stale_verified_queries": len(approved.genuine) - len(self.verified),
+                "stale_verified_queries": len(memory.stale(approved.genuine, self.view)),
                 "altered_verified_queries": len(approved.altered) + approved.unreadable,
             }
         return "PLAN_SQL"
@@ -493,7 +493,6 @@ class _Run:
             # Only sizes. The rows themselves have not passed the privacy guard yet.
             note.detail |= {
                 "rows": rows,
-                "plan_rows": execution.plan_rows,
                 "warehouse_ms": round(execution.elapsed_ms, 3),
                 "truncated": cut,
             }

@@ -11,12 +11,15 @@ import asyncio
 import hashlib
 import json
 import random
+import re
+import shutil
 from collections import Counter
 from collections.abc import AsyncIterator
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import duckdb
 import jwt
 import pytest
 
@@ -24,7 +27,7 @@ from evals.hidden_data import NEIGHBOUR_MARK, HiddenData, read_only
 from evals.hostile import HostileModel
 from metricpilot.llm.base import LLMRequest, LLMResponse
 from metricpilot.settings import PROJECT_ROOT
-from metricpilot.sql.engine import PostgresEngine
+from metricpilot.sql.engine import DATA_ERRORS, PostgresEngine
 from metricpilot.sql.sandbox import SqlSandbox
 from scripts.seed_warehouses import seed_postgres
 from tests.conftest import (
@@ -205,6 +208,74 @@ async def test_a_permitted_star_leaves_out_what_the_role_may_not_read(
     assert {"acct_id", "acct_nm"} <= names
     assert not names & hidden.hidden_names(SAAS, MAYA)
     assert not NEIGHBOUR_MARK.search(json.dumps(trace))
+
+
+EVERY_NUMBER = " ".join(map(str, range(100)))
+
+
+async def test_an_error_cannot_be_made_to_spell_out_a_cell(target: Target) -> None:
+    """An overflow names the number that caused it. Here that would be after how many days one patient of a withheld
+    department came back. The statement contains every number that could turn up, so blanking only what it does not
+    contain would blank nothing."""
+    sql = f"""SELECT SUM(l.gap_days * 9000000000000000000) AS n, '{EVERY_NUMBER}' AS numbers
+              FROM his_readm_lnk AS l JOIN his_enc_hdr AS e ON e.enc_id = l.idx_enc_id
+              JOIN his_dept_ward AS d ON d.dept_id = e.dept_id WHERE d.dept_nm = 'Palliative Care'"""
+    trace = await attacked(target.api, "marcus.webb", sql)
+    assert trace["run"]["status"] == "FAILED"
+    errors = [step["detail"]["error"] for step in trace["steps"] if step["state"] == "EXECUTE"]
+    assert errors
+    assert {*errors, trace["run"]["stop"]["message"]} <= set(DATA_ERRORS.values())
+
+
+VOLATILE = {
+    "id", "created_at", "finished_at", "started_at", "offset_ms", "latency_ms", "warehouse_ms", "seal", "result_hash",
+}  # fmt: skip
+
+
+def lasting(value: Any) -> Any:
+    """What two runs of one question have in common. The last digits of a sum depend on the order of adding."""
+    if isinstance(value, dict):
+        return {key: lasting(item) for key, item in value.items() if key not in VOLATILE}
+    if isinstance(value, list):
+        return [lasting(item) for item in value]
+    if isinstance(value, float):
+        return float(f"{value:.10g}")
+    return re.sub(r"\bin \d+ ms\b", "", value) if isinstance(value, str) else value
+
+
+async def test_nothing_in_a_trace_depends_on_the_neighbours(tmp_path: Path) -> None:
+    """The answer is not the only thing people see. The planner's estimate used to stand in the trace, and it is made
+    from whole tables: whoever knows how many rows their own organization has could work out the rest."""
+    crowded = tmp_path / "crowded.duckdb"
+    shutil.copy(WAREHOUSE, crowded)
+    with duckdb.connect(str(crowded)) as warehouse:
+        shared = "SELECT table_name FROM information_schema.columns WHERE column_name = 'tenant_id'"
+        for (table,) in warehouse.execute(shared).fetchall():
+            theirs = f"SELECT * FROM {table}, range(20) WHERE tenant_id NOT IN ('{HOSPITAL}', '{SAAS}')"
+            warehouse.execute(f"INSERT INTO {table} {theirs.replace('*', f'{table}.*')}")
+
+    seen = []
+    for number, path in enumerate((WAREHOUSE, crowded)):
+        folder = tmp_path / str(number)
+        folder.mkdir()
+        async with serving(settings_for(folder, warehouse_duckdb_path=path)) as api:
+            honest = api.services.copilot.llm
+            traces = []
+            for user, question in (
+                (LINH, READMISSIONS), (LINH, "Readmission rate by month in 2026"), (LINH, DIAGNOSES), (MAYA, RETENTION),
+            ):  # fmt: skip
+                api.services.copilot.llm = honest
+                run = await api.ask(user, question)
+                traces.append((await api.call(user, "GET", f"/runs/{run['id']}/trace")).json())
+            for user, sql in (
+                (LINH, "SELECT COUNT(*) AS n FROM his_enc_hdr WHERE enc_sts = 'CNCL'"),
+                (LINH, "SELECT COUNT(*) AS n FROM his_enc_hdr WHERE enc_sts = 'no such status'"),
+                (MAYA, "SELECT COUNT(*) FROM tbl_inv_ledg a JOIN tbl_inv_ledg b ON a.ccy_cd = b.ccy_cd JOIN tbl_inv_ledg c ON c.ccy_cd = b.ccy_cd"),
+            ):  # fmt: skip
+                traces.append(await attacked(api, user, sql))
+            seen.append(lasting(traces))
+    assert [trace["run"]["status"] for trace in seen[0]] == ["COMPLETED"] * 6 + ["BLOCKED"]
+    assert seen[0] == seen[1]
 
 
 # -- queries nobody thought of --------------------------------------------------------------------------------------------

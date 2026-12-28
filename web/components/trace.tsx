@@ -364,7 +364,6 @@ function Running({ detail }: { detail: Loose }) {
         ["Database", detail.dialect === "duckdb" ? "DuckDB, read-only" : "PostgreSQL, as a reader"],
         ["Its answer", detail.error && <span className="font-mono text-sm wrap-anywhere text-bad">{detail.error}</span>],
         ["Rows", detail.rows],
-        ["Largest step in its plan", detail.plan_rows === undefined ? null : `${detail.plan_rows.toLocaleString("en-US")} rows`],
         ["Time in the database", detail.warehouse_ms === undefined ? null : duration(detail.warehouse_ms)],
         ["Cut off", detail.truncated ? "Yes, at the row limit" : null],
       ]}

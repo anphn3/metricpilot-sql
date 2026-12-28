@@ -1,8 +1,9 @@
 """Does a query follow the definition of a metric? And what would it be under another definition?
 
 A condition is recognised by what it tests: the physical columns behind it, through any alias, CTE or derived table,
-the literals in it, and the comparisons between them. So a model may rename things or move a condition into a join and still follow the definition,
-and a change to the definition can be carried over to a query that somebody approved months ago.
+the literals in it, and the comparisons between them. So a model may rename things or move a condition into a join and
+still follow the definition, and a change to the definition can be carried over to a query that somebody approved
+months ago.
 """
 
 from __future__ import annotations
