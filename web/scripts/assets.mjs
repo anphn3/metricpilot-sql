@@ -46,7 +46,7 @@ async function approvals() {
   return known.filter((query) => query.question === READMISSIONS && query.status === "active");
 }
 
-/** Marcus Webb approves the readmission query, unless he already did. */
+/** Marcus Webb approves the readmission query, unless that is done already. */
 async function approve() {
   if ((await approvals()).length) return;
   const run = await ask(MARCUS, READMISSIONS);

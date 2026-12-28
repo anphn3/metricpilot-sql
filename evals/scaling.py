@@ -308,8 +308,10 @@ def main() -> int:
         return 1
     text = markdown(report)
     options.out.mkdir(parents=True, exist_ok=True)
-    (options.out / "scaling_benchmark.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    (options.out / "scaling_benchmark.md").write_text(text, encoding="utf-8")
+    (options.out / "scaling_benchmark.json").write_text(
+        json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
+    (options.out / "scaling_benchmark.md").write_text(text, encoding="utf-8", newline="\n")
     print(text)
     return 0
 

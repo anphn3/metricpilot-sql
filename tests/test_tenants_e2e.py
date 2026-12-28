@@ -193,5 +193,5 @@ async def test_the_privacy_guard_protects_whomever_the_file_names(api: Client) -
     assert (set(shown), len(withheld), "Turku" in withheld) == (set(HUBS.values()), 2, True)
     assert {count for hub, count in shown.items() if hub not in withheld} == {20}
     assert run["result"]["suppression"]["label"] == "drivers"
-    closed = await api.ask("ada.lund", "SELECT COUNT(*) FROM prc_incdt_log")  # not her table
+    closed = await api.ask("ada.lund", "SELECT COUNT(*) FROM prc_incdt_log")  # closed to the role
     assert closed["stop"]["codes"] == ["table_not_available"]
