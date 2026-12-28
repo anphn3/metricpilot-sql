@@ -6,9 +6,10 @@ the metric simulator runs before and after a proposed change.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
+from functools import partial
 from typing import Literal, cast
 
 import sqlglot
@@ -184,10 +185,18 @@ def bind(tree: exp.Expr, values: Mapping[str, int | float | date]) -> exp.Expr:
     return tree
 
 
-def references(tenant: TenantModel, kpi: Kpi, dimensions: Sequence[str] = ()) -> dict[str, frozenset[str]]:
-    """Physical tables and columns the KPI reads, from its compiled and resolved AST."""
-    query = compile_kpi(kpi, as_of=tenant.warehouse.as_of, dimensions=dimensions)
+def references(
+    tenant: TenantModel, kpi: Kpi, dimensions: Sequence[str] = (), *, dated: bool = False
+) -> dict[str, frozenset[str]]:
+    """Physical tables and columns the KPI reads, from its compiled and resolved AST. `dated`: with the column that a
+    question about a period needs."""
+    query = _example(tenant, kpi, dimensions, dated=dated)
     return physical_references(query, full_schema(tenant, query))
+
+
+def _example(tenant: TenantModel, kpi: Kpi, dimensions: Sequence[str], *, dated: bool) -> exp.Select:
+    grain: Grain | None = "month" if dated and kpi.time is not None and kpi.time.sql is not None else None
+    return compile_kpi(kpi, as_of=tenant.warehouse.as_of, dimensions=dimensions, grain=grain)
 
 
 def physical_references(query: exp.Expr, schema: MappingSchema) -> dict[str, frozenset[str]]:
@@ -210,14 +219,17 @@ def physical_references(query: exp.Expr, schema: MappingSchema) -> dict[str, fro
 
 
 def check_definitions(tenant: TenantModel) -> None:
-    """Fail at load time, not in front of a user: every fragment has to parse and resolve against the declared schema."""
+    """Fail at load time, not in front of a user: every fragment has to parse, and every name in it has to be declared."""
     schema = full_schema(tenant)
 
-    def check(label: str, sql: str) -> dict[str, frozenset[str]]:
+    def check(label: str, sql: str | Callable[[], exp.Expr]) -> dict[str, frozenset[str]]:
         try:
-            return physical_references(parse_fragment(sql), schema)
-        except SqlglotError as exc:
+            used = physical_references(parse_fragment(sql) if isinstance(sql, str) else sql(), schema)
+        except (SqlglotError, ConfigError) as exc:
             raise ConfigError(f"{tenant.tenant_id}: {label}: {str(exc).splitlines()[0]}") from exc
+        if unknown := sorted(set(used) - set(tenant.tables_by_name)):  # sqlglot does not mind those
+            raise ConfigError(f"{tenant.tenant_id}: {label}: there is no table called {unknown[0]}")
+        return used
 
     for table in tenant.tables:
         for item in table.default_filters:
@@ -240,9 +252,9 @@ def check_definitions(tenant: TenantModel) -> None:
         for cte in kpi.ctes:
             if cte.name in tenant.tables_by_name:
                 raise ConfigError(f"{tenant.tenant_id}: KPI {kpi.name}: CTE {cte.name} hides a table")
-        for names in [(), *[(d.name,) for d in kpi.dimensions]]:
-            try:
-                references(tenant, kpi, names)
-            except (SqlglotError, ConfigError) as exc:
-                detail = str(exc).splitlines()[0]
-                raise ConfigError(f"{tenant.tenant_id}: KPI {kpi.name} {names or ''}: {detail}") from exc
+        check(f"KPI {kpi.name}", partial(_example, tenant, kpi, (), dated=False))
+        check(f"KPI {kpi.name} over time", partial(_example, tenant, kpi, (), dated=True))
+        for split in kpi.dimensions:
+            check(
+                f"KPI {kpi.name} by {split.name}", partial(_example, tenant, kpi, (split.name,), dated=False)
+            )

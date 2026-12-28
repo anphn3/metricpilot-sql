@@ -271,8 +271,8 @@ class SchemaLinker:
                 chosen.setdefault(document.table or document.name, "match")
         needed: dict[str, set[str]] = {}
         for kpi in kpis:
-            for dimension in [(), *[(item.name,) for item in kpi.dimensions]]:
-                for table, columns in references(view.tenant, kpi, dimension).items():
+            for split in [(), *[(item.name,) for item in kpi.dimensions]]:
+                for table, columns in references(view.tenant, kpi, split, dated=not split).items():
                     needed.setdefault(table, set()).update(columns)
         for table in needed:
             chosen.setdefault(table, "kpi")

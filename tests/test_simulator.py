@@ -174,6 +174,13 @@ async def test_losing_only_a_breakdown_is_not_breaking(office: Office) -> None:
     assert (stay.effect, stay.message) == ("review", "Still works, but not broken down by payer class.")
 
 
+async def test_losing_only_the_date_is_not_unaffected(office: Office) -> None:
+    """The date of a metric is in its SQL only when somebody asks about a period, and so it was overlooked."""
+    found = await simulate(office, "linh.tran", without_column="his_enc_hdr.adm_ts")
+    volume = next(item for item in found.metrics if item.name == "encounter_volume_by_dept")
+    assert (volume.effect, volume.message) == ("review", "Still works, but not broken down by period.")
+
+
 async def test_a_column_that_would_be_found_elsewhere_needs_a_person(office: Office) -> None:
     """Without a table in front of it, `is_del` would silently mean the other table's flag."""
     query = await approved(
@@ -205,7 +212,7 @@ async def test_a_column_that_protects_people_cannot_be_dropped(office: Office, c
         ("devon.price", {"metric": "arr_usd", "without_filters": ["x"]}, AuthorizationError),
         ("maya.chen", {}, ValidationFailure),
         ("maya.chen", {"metric": "nope", "parameters": {"a": 1}}, NotFoundError),
-        ("linh.tran", {"metric": "claim_denial_rate_pct", "without_filters": ["x"]}, NotFoundError),  # not her role's
+        ("linh.tran", {"metric": "claim_denial_rate_pct", "without_filters": ["x"]}, NotFoundError),  # closed to the role
         ("maya.chen", {"metric": "gross_logo_churn"}, ValidationFailure),
         ("maya.chen", {"metric": "gross_logo_churn", "parameters": {"window_months": 12}}, ValidationFailure),
         ("maya.chen", {"metric": "gross_logo_churn", "parameters": {"window_months": 1000}}, ValidationFailure),

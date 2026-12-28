@@ -54,7 +54,7 @@ class AccessView:
 
     @cached_property
     def kpis(self) -> Mapping[str, Kpi]:
-        """A KPI is visible when everything it reads is; its dimensions are filtered the same way."""
+        """A KPI is visible when everything it reads is, its date included; its dimensions are filtered the same way."""
         known = _KPIS.get(self.cache_key)
         if known is None:
             if len(_KPIS) >= _MAX_VIEWS:
@@ -65,7 +65,7 @@ class AccessView:
     def _visible_kpis(self) -> dict[str, Kpi]:
         visible: dict[str, Kpi] = {}
         for kpi in self.tenant.kpis:
-            if not self._readable(references(self.tenant, kpi)):
+            if not self._readable(references(self.tenant, kpi, dated=True)):
                 continue
             dimensions = tuple(d for d in kpi.dimensions if self._dimension_ok(kpi, d))
             if kpi.default_dimension and kpi.default_dimension not in {d.name for d in dimensions}:

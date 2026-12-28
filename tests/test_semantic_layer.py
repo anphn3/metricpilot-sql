@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Iterator
+from contextlib import suppress
 from copy import deepcopy
 from datetime import date
 from pathlib import Path
@@ -20,6 +22,7 @@ from metricpilot.settings import PROJECT_ROOT
 from tests.conftest import HOSPITAL, SAAS, load_registry, view_of
 
 HOSPITAL_FILE = PROJECT_ROOT / "configs" / "tenants" / "hospital_ops.yaml"
+CARRIER_FILE = PROJECT_ROOT / "tests" / "fixtures" / "tern_logistics.yaml"
 
 
 @pytest.fixture(scope="module")
@@ -77,6 +80,44 @@ BREAKS: dict[str, tuple[Callable[[dict[str, Any]], Any], str]] = {
         "default must lie",
     ),
 }
+
+
+PROSE = {"description", "label", "reason", "synonyms", "caveats", "display_name", "title", "industry"}
+
+
+def _places(node: Any, kind: str = "") -> Iterator[tuple[str, Any, Any, str]]:
+    """What kind of place, the container, the key and the text of everything that can name a table or a column."""
+    for key, value in node.items() if isinstance(node, dict) else enumerate(node):
+        place = f"{kind}.{key}" if isinstance(node, dict) else kind
+        if key in PROSE or place in (".tables.name", ".tables.columns.name"):  # these declare the names
+            continue
+        if isinstance(value, dict | list):
+            yield from _places(value, place)
+        elif isinstance(value, str):
+            yield place, node, key, value
+
+
+@pytest.mark.parametrize("path", [HOSPITAL_FILE, CARRIER_FILE], ids=lambda path: path.stem)
+def test_no_misspelled_name_loads(tmp_path: Path, path: Path) -> None:
+    """One typo in every kind of place. A metric with a typo in its FROM used to be there for nobody, and one with a
+    typo in its date broke when somebody asked about a month."""
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    tables = {table["name"] for table in document["tables"]}
+    columns = {column["name"] for table in document["tables"] for column in table["columns"]}
+    broken, tried, loaded = tmp_path / "broken.yaml", set(), []
+    for kind, node, key, text in _places(document):
+        for name in re.findall(r"\b[a-z]\w+\b", text):
+            if name not in tables | columns or (kind, name in tables) in tried:
+                continue
+            tried.add((kind, name in tables))
+            node[key] = re.sub(rf"\b{name}\b", f"{name}_zz", text, count=1)
+            broken.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+            node[key] = text
+            with suppress(ConfigError):
+                load_tenant(broken)
+                loaded.append((kind, name))
+    assert len(tried) > 15
+    assert loaded == []
 
 
 @pytest.mark.parametrize("name", BREAKS)
@@ -185,6 +226,18 @@ def test_a_role_only_sees_its_tables_and_the_kpis_they_support() -> None:
     assert all(join.left in analyst.tables and join.right in analyst.tables for join in analyst.joins)
     support = view_of("devon.price")
     assert set(support.kpis) == set()  # no KPI can be computed from accounts, tickets and usage alone
+
+
+def test_a_metric_whose_date_is_closed_is_closed(tmp_path: Path, raw: dict[str, Any]) -> None:
+    """Its definition names the column, so it would be in the prompt of somebody who may not read it."""
+    name = "net_revenue_per_encounter_usd"
+    assert name in view_of("marcus.webb").kpis
+    document = deepcopy(raw)
+    next(c for c in _table(document, "his_proc_chg")["columns"] if c["name"] == "chg_dt")["clearance"] = 3
+    path = tmp_path / "closed.yaml"
+    path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+    tenant = load_tenant(path)
+    assert name not in AccessView(tenant, principal_for(tenant, "marcus.webb")).kpis
 
 
 def test_restricted_columns_are_listed_as_hidden_until_revealed() -> None:

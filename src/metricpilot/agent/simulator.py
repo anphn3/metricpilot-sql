@@ -222,6 +222,8 @@ class Simulator:
                 for item in kpi.dimensions
                 if name in references(view.tenant, kpi, (item.name,)).get(table, ())
             ]
+            if name in references(view.tenant, kpi, dated=True).get(table, ()):
+                lost.append("period")
             if lost:
                 impact.effect = "review"
                 impact.message = f"Still works, but not broken down by {' or '.join(lost).lower()}."
