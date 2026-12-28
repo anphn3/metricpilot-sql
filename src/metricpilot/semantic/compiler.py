@@ -37,12 +37,21 @@ def parse_fragment(sql: str) -> exp.Expr:
     return sqlglot.parse_one(sql, read=CANONICAL_DIALECT)
 
 
-def full_schema(tenant: TenantModel) -> MappingSchema:
-    """Every declared column, restricted ones included: resolving a name is how the sandbox finds out it is one."""
+def full_schema(tenant: TenantModel, query: exp.Expr | None = None) -> MappingSchema:
+    """Every declared column, restricted ones included: resolving a name is how the sandbox finds out it is one.
+
+    With a query, only the tables it names. For one statement, the schema of 500 tables takes longer to build than the
+    statement to check, and one schema shared by all statements would remember every name anybody ever wrote.
+    """
+    tables = tenant.tables
+    if query is not None:
+        named = {table.name.lower() for table in query.find_all(exp.Table)}
+        # Never empty: without any schema, name resolution starts to guess.
+        tables = tuple(table for table in tables if table.name in named) or tables[:1]
     return MappingSchema(
         {
             table.name: {c.name: "integer" if c.type == "flag" else c.type for c in table.columns}
-            for table in tenant.tables
+            for table in tables
         },
         dialect=CANONICAL_DIALECT,
     )
@@ -178,7 +187,7 @@ def bind(tree: exp.Expr, values: Mapping[str, int | float | date]) -> exp.Expr:
 def references(tenant: TenantModel, kpi: Kpi, dimensions: Sequence[str] = ()) -> dict[str, frozenset[str]]:
     """Physical tables and columns the KPI reads, from its compiled and resolved AST."""
     query = compile_kpi(kpi, as_of=tenant.warehouse.as_of, dimensions=dimensions)
-    return physical_references(query, full_schema(tenant))
+    return physical_references(query, full_schema(tenant, query))
 
 
 def physical_references(query: exp.Expr, schema: MappingSchema) -> dict[str, frozenset[str]]:

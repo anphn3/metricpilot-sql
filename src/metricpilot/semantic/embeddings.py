@@ -19,6 +19,7 @@ import os
 import threading
 from array import array
 from collections.abc import Sequence
+from operator import mul
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -59,8 +60,14 @@ def _unit(vector: Vector) -> Vector:
 
 
 def dot(left: Vector, right: Vector) -> float:
-    """Cosine similarity, because every vector here has length one."""
-    return sum(a * b for a, b in zip(left, right, strict=True))
+    """Cosine similarity, because every vector here has length one.
+
+    `math.sumprod` would be twice as fast. It also rounds differently, which reorders ties, and the published ranks
+    are compared one by one.
+    """
+    if len(left) != len(right):
+        raise ValueError(f"vectors of {len(left)} and {len(right)} dimensions cannot be compared")
+    return float(sum(map(mul, left, right)))
 
 
 class HashingEmbedder:

@@ -83,11 +83,6 @@ class SqlSandbox:
     def __init__(self, view: AccessView, dialect: Dialect) -> None:
         self._view = view
         self._dialect = dialect
-        self._schema = full_schema(view.tenant)
-        self._visible = MappingSchema(
-            {name: {c.name: "text" for c in view.visible_columns(name)} for name in view.tables},
-            dialect=CANONICAL,
-        )
 
     def check(self, sql: str, *, advise: bool = True, metrics: Collection[str] = ()) -> Verdict:
         """`metrics` are the names the author says the statement uses. An output column named like a metric counts
@@ -115,7 +110,8 @@ class SqlSandbox:
         self._check_tenant_column(tree)
         self._check_tables(tree)
         rewrites += self._pin_clock(tree)
-        tree, wildcard = self._resolve_names(tree)
+        schema = full_schema(self._view.tenant, tree)
+        tree, wildcard = self._resolve_names(tree, schema)
         rewrites += wildcard
         _stop_on(check_nodes(tree))  # resolution can turn a harmless-looking name into a whole-row reference
 
@@ -145,15 +141,15 @@ class SqlSandbox:
         limit, added, note = self._clamp_limit(tree)
         rewrites += note
 
-        executable = render(tree, self._dialect, self._schema)
+        executable = render(tree, self._dialect, schema)
         self._verify(executable, plan)
         return Verdict(
             status="allowed",
             advice=advice,
             rewrites=rewrites,
-            governed_sql=render(tree, CANONICAL, self._schema, pretty=True),
+            governed_sql=render(tree, CANONICAL, schema, pretty=True),
             executable_sql=executable,
-            plan_sql=render(_without_distinct_counts(tree), self._dialect, self._schema),
+            plan_sql=render(_without_distinct_counts(tree), self._dialect, schema),
             tables=tables,
             columns=columns,
             outputs=outputs,
@@ -234,7 +230,7 @@ class SqlSandbox:
             else []
         )
 
-    def _resolve_names(self, tree: exp.Expr) -> tuple[exp.Expr, list[Rewrite]]:
+    def _resolve_names(self, tree: exp.Expr, schema: MappingSchema) -> tuple[exp.Expr, list[Rewrite]]:
         for node in tree.find_all(exp.Exists):
             inner = node.this.unnest() if isinstance(node.this, exp.Subquery) else node.this
             if isinstance(inner, exp.Select) and all(item.is_star for item in inner.selects):
@@ -242,13 +238,14 @@ class SqlSandbox:
                     "expressions", [exp.Literal.number(1)]
                 )  # EXISTS returns no columns, so * reads none
         rewrites = list(self._check_wildcards(tree))
+        visible: dict[str, object] = {
+            name: {c.name: "text" for c in self._view.visible_columns(name)} for name in schema.mapping
+        }
         try:
             tree = qualify(
                 tree,
                 dialect=CANONICAL,
-                schema=MappingSchema(
-                    self._schema.mapping, visible=self._visible.mapping, dialect=CANONICAL, normalize=False
-                ),
+                schema=MappingSchema(schema.mapping, visible=visible, dialect=CANONICAL, normalize=False),
                 quote_identifiers=False,
                 identify=False,
             )

@@ -8,10 +8,11 @@ from pathlib import Path
 
 import pytest
 
+from evals import scaling
 from evals.eval_schema_linking import DATASET, arms, load_cases, rank_of, run_arm, view_for
 from metricpilot.core.errors import ConfigError
 from metricpilot.semantic.access import AccessView, role_views
-from metricpilot.semantic.config import Column, TenantModel
+from metricpilot.semantic.config import Column, TenantModel, TenantRegistry
 from metricpilot.semantic.embeddings import (
     DIMENSIONS,
     EmbedderMismatchError,
@@ -146,6 +147,27 @@ def test_a_wide_table_is_cut_down_but_keeps_what_a_query_cannot_do_without(linke
     columns = next(table.columns for table in linked.tables if table.name == "tbl_org_acct_mstr")
     assert len(columns) == LinkBudget().columns
     assert {"acct_id", "is_del", "acct_typ", "ind_cd", "legacy_07"} <= set(columns)
+
+
+def test_metrics_keep_their_places_among_the_tables_of_other_departments() -> None:
+    """Of fifteen metrics asked for in other words, nine reach the prompt when the warehouse has ten tables."""
+    questions = [case for case in load_cases() if case["target"] == "kpi"]
+    large = scaling.load([scaling.grown(tenant, 300) for tenant in load_registry()])
+
+    def linked(tenants: TenantRegistry, budget: LinkBudget) -> int:
+        linker = SchemaLinker(HashingEmbedder(), KeywordReranker(), budget=budget)
+        chosen = [
+            linker.link(case["question"], view_for(tenants, case["tenant"], case["user"]))
+            for case in questions
+        ]
+        return sum(
+            bool(scaling.shown(schema) & set(case["expected"]))
+            for schema, case in zip(chosen, questions, strict=True)
+        )
+
+    assert linked(load_registry(), LinkBudget()) == 9
+    assert linked(large, LinkBudget()) == 7
+    assert linked(large, LinkBudget(kpi_share=10**6)) == 4  # what a fixed rank would leave
 
 
 def test_a_question_without_any_match_ranks_nothing_lexically() -> None:

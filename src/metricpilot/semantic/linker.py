@@ -43,7 +43,8 @@ class Document:
 @dataclass(frozen=True)
 class LinkBudget:
     kpis: int = 3
-    kpi_rank: int = 15  # a KPI further down the list has nothing to do with the question
+    kpi_rank: int = 15  # a KPI further down has nothing to do with the question, unless the list is long:
+    kpi_share: int = 8  # then it has to be in the best eighth
     tables: int = 4
     columns: int = 14  # per table; keys, filter columns and columns of a chosen KPI always stay
     examples: int = 2
@@ -258,7 +259,9 @@ class SchemaLinker:
     def link(self, question: str, view: AccessView, exemplars: Sequence[Exemplar] = ()) -> LinkedSchema:
         ranked = self.rank(question, view)
         examples = self.similar(question, exemplars)
-        likely = [document.name for document, _ in ranked[: self._budget.kpi_rank] if document.kind == "kpi"]
+        # At a fixed rank, the few metrics of a large warehouse would lose their places to columns of 500 other tables.
+        deep = max(self._budget.kpi_rank, len(ranked) // self._budget.kpi_share)
+        likely = [document.name for document, _ in ranked[:deep] if document.kind == "kpi"]
         names = dict.fromkeys([*_named(question, view), *likely])
         kpis = [view.kpis[name] for name in names][: self._budget.kpis]
 

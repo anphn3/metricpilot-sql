@@ -235,7 +235,7 @@ def rename_column(sql: str, tenant: TenantModel, table: str, column: str, name: 
     """The query with one physical column under another name. A column of the same name elsewhere keeps its own."""
     tree = parse_fragment(sql)
     originals = _tag(tree)
-    resolved = resolve(tree, full_schema(tenant))
+    resolved = resolve(tree, full_schema(tenant, tree))
     for scope in resolved.scopes:
         for node in scope.columns:
             source = resolved.source_of(node)

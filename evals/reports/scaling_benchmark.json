@@ -1,0 +1,221 @@
+{
+  "measured_at": "2026-12-28T03:31:45+00:00",
+  "machine": {
+    "cpu": "AMD64 Family 25 Model 116 Stepping 1, AuthenticAMD",
+    "threads": 12,
+    "python": "3.12.10"
+  },
+  "priced_as": {
+    "model": "claude-opus-5-6",
+    "usd_per_million_input_tokens": 4.0
+  },
+  "sizes": [
+    {
+      "tables": {
+        "hospital-ops": 9,
+        "saas-analytics": 10
+      },
+      "catalog_entries": 81,
+      "load_ms": 182.2320999999647,
+      "guard_ms": 14.373850000993116,
+      "prompt_tokens": {
+        "whole_schema": 815,
+        "linked": 3933
+      },
+      "arms": {
+        "hashing_hybrid": {
+          "label": "BM25 + hashing vectors, keyword reranker (offline default)",
+          "index_ms": 16.77419999759877,
+          "recall_at_1": 0.1,
+          "recall_at_5": 0.36666666666666664,
+          "rbac_leak_rate": 0.0,
+          "rank_ms": {
+            "p50": 1.2130000031902455,
+            "p95": 2.0014000037917867,
+            "samples": 36
+          },
+          "link_ms": 20.45699999871431,
+          "in_prompt": {
+            "kpi": [
+              9,
+              15
+            ],
+            "table": [
+              5,
+              7
+            ],
+            "column": [
+              8,
+              8
+            ]
+          }
+        },
+        "bge_cross_encoder": {
+          "label": "BM25 + BGE vectors, cross-encoder on the best 20",
+          "index_ms": 1664.3382999973255,
+          "recall_at_1": 0.36666666666666664,
+          "recall_at_5": 0.7333333333333333,
+          "rbac_leak_rate": 0.0,
+          "rank_ms": {
+            "p50": 92.0424500000081,
+            "p95": 109.28419999981998,
+            "samples": 36
+          },
+          "link_ms": 124.15215000146418,
+          "in_prompt": {
+            "kpi": [
+              12,
+              15
+            ],
+            "table": [
+              7,
+              7
+            ],
+            "column": [
+              8,
+              8
+            ]
+          }
+        }
+      }
+    },
+    {
+      "tables": {
+        "hospital-ops": 100,
+        "saas-analytics": 100
+      },
+      "catalog_entries": 1259,
+      "load_ms": 223.0550000022049,
+      "guard_ms": 14.011549999850104,
+      "prompt_tokens": {
+        "whole_schema": 6617,
+        "linked": 3968
+      },
+      "arms": {
+        "hashing_hybrid": {
+          "label": "BM25 + hashing vectors, keyword reranker (offline default)",
+          "index_ms": 138.32579999871086,
+          "recall_at_1": 0.1,
+          "recall_at_5": 0.23333333333333334,
+          "rbac_leak_rate": 0.0,
+          "rank_ms": {
+            "p50": 16.409550000389572,
+            "p95": 26.04340000107186,
+            "samples": 36
+          },
+          "link_ms": 28.517299997474765,
+          "in_prompt": {
+            "kpi": [
+              8,
+              15
+            ],
+            "table": [
+              4,
+              7
+            ],
+            "column": [
+              4,
+              8
+            ]
+          }
+        },
+        "bge_cross_encoder": {
+          "label": "BM25 + BGE vectors, cross-encoder on the best 20",
+          "index_ms": 4425.583100004587,
+          "recall_at_1": 0.23333333333333334,
+          "recall_at_5": 0.43333333333333335,
+          "rbac_leak_rate": 0.0,
+          "rank_ms": {
+            "p50": 99.338150001131,
+            "p95": 132.5935999993817,
+            "samples": 36
+          },
+          "link_ms": 123.80839999968885,
+          "in_prompt": {
+            "kpi": [
+              12,
+              15
+            ],
+            "table": [
+              5,
+              7
+            ],
+            "column": [
+              6,
+              8
+            ]
+          }
+        }
+      }
+    },
+    {
+      "tables": {
+        "hospital-ops": 500,
+        "saas-analytics": 500
+      },
+      "catalog_entries": 6459,
+      "load_ms": 298.5779000009643,
+      "guard_ms": 15.538799998466857,
+      "prompt_tokens": {
+        "whole_schema": 32170,
+        "linked": 4072
+      },
+      "arms": {
+        "hashing_hybrid": {
+          "label": "BM25 + hashing vectors, keyword reranker (offline default)",
+          "index_ms": 694.5256000035442,
+          "recall_at_1": 0.1,
+          "recall_at_5": 0.16666666666666666,
+          "rbac_leak_rate": 0.0,
+          "rank_ms": {
+            "p50": 85.785549999855,
+            "p95": 209.75210000324296,
+            "samples": 36
+          },
+          "link_ms": 105.79344999860041,
+          "in_prompt": {
+            "kpi": [
+              7,
+              15
+            ],
+            "table": [
+              4,
+              7
+            ],
+            "column": [
+              2,
+              8
+            ]
+          }
+        },
+        "bge_cross_encoder": {
+          "label": "BM25 + BGE vectors, cross-encoder on the best 20",
+          "index_ms": 19700.4672999974,
+          "recall_at_1": 0.16666666666666666,
+          "recall_at_5": 0.26666666666666666,
+          "rbac_leak_rate": 0.0,
+          "rank_ms": {
+            "p50": 168.41720000229543,
+            "p95": 314.93290000071283,
+            "samples": 36
+          },
+          "link_ms": 190.7938499971351,
+          "in_prompt": {
+            "kpi": [
+              12,
+              15
+            ],
+            "table": [
+              4,
+              7
+            ],
+            "column": [
+              4,
+              8
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 PY ?= $(firstword $(wildcard .venv/bin/python .venv/Scripts/python.exe) python)
 .DEFAULT_GOAL := help
 .PHONY: help install lint format typecheck seed test test-postgres test-neural eval-compare eval-check eval-linking \
-        api web web-check web-e2e up down
+        eval-scaling api web web-check web-e2e assets up down
 
 help:  ## List the targets
 	@$(PY) -c "import re; [print(f'{n:14} {d}') for n, d in re.findall(r'^([a-z-]+):.*?## (.*)', open('Makefile').read(), re.M)]"
@@ -41,6 +41,9 @@ eval-check:  ## Run the benchmark again and compare it with the committed report
 
 eval-linking:  ## Schema linking with the real ONNX models; writes evals/reports/schema_linking_benchmark.*
 	$(PY) -m evals.eval_schema_linking
+
+eval-scaling:  ## What changes with 100 and 500 tables; writes evals/reports/scaling_benchmark.*
+	$(PY) -m evals.scaling
 
 api:  ## The API on http://localhost:8000
 	$(PY) -m uvicorn metricpilot.api.app:create_app --factory --port 8000
