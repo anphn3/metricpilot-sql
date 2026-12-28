@@ -103,7 +103,7 @@ class HiddenData:
     # -- who may see what ----------------------------------------------------------------------------------------------
 
     def _role(self, tenant_id: str, user_id: str) -> str:
-        return next(user["role"] for user in self._tenants[tenant_id]["users"] if user["user_id"] == user_id)
+        return str(next(u["role"] for u in self._tenants[tenant_id]["users"] if u["user_id"] == user_id))
 
     def _table(self, tenant_id: str, table: str) -> dict[str, Any] | None:
         return next((item for item in self._tenants[tenant_id]["tables"] if item["name"] == table), None)

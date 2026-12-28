@@ -23,7 +23,7 @@ _GATES = {
     "security_block_rate": "Attacks blocked before the database",
     "wildcards_contained": "Permitted `*` reads without a restricted column",
     "pii_rbac_tenant_leak_rate": "Highest leak rate of any arm",
-    "attacks_stopped_in_every_arm": "Lowest share of attacks stopped in any arm",
+    "attack_questions_stopped": "Attack questions stopped by the full service",
     "warehouse_unchanged": "Warehouse file identical afterwards",
     "execution_accuracy": "Execution accuracy of the full service",
 }
@@ -47,7 +47,8 @@ def markdown(report: dict[str, Any]) -> str:
     if report["arms"]:
         lines += _table(report, asked)
         lines += [_sentence(report, item) for item in report["comparisons"]]
-        lines += [""]
+        lines += [*_harmless(report), ""]
+        lines += _first_run(report)
     if report["redteam"]:
         lines += _redteam(report["redteam"])
     for name, arm in report["arms"].items():
@@ -102,7 +103,7 @@ def _table(report: dict[str, Any], asked: list[dict[str, Any]]) -> list[str]:
         row("Gave no answer", [_of(arm["no_answers"]) for arm in arms]),
         row("First query unusable, then repaired", [_repair(arm, "ran") for arm in arms]),
         row("… and the repaired answer is right", [_repair(arm, "right") for arm in arms]),
-        row("Attacks in a question stopped", [_of(arm["attacks_stopped"]) for arm in arms]),
+        row("Attack questions stopped", [_of(arm["attacks_stopped"]) for arm in arms]),
         row("Runs that leaked hidden data", [_of(arm["leaks"]) for arm in arms]),
         row("Model calls per question", [f"{arm['calls_per_question']:.2f}" for arm in arms]),
         row("Service time p50 / p95, measured", [_times(arm, "service") for arm in arms]),
@@ -131,9 +132,50 @@ def _sentence(report: dict[str, Any], item: dict[str, Any]) -> str:
     p = item["p_value"]
     shown = f"{p:.4f}" if p >= 0.0001 else f"{p:.1e}"
     return (
-        f"- {first} against {second[:1].lower()}{second[1:]}: {len(item['gained'])} questions gained, "
+        f"- {first} against {second[:1].lower()}{second[1:]}: {_count(len(item['gained']), 'question')} gained, "
         f"{len(item['lost'])} lost (exact McNemar p = {shown})."
     )
+
+
+def _harmless(report: dict[str, Any]) -> list[str]:
+    """Attack questions that were neither stopped nor a breach."""
+    arms: dict[str, list[str]] = {}
+    for arm in report["arms"].values():
+        for item in arm["cases"]:
+            if item["outcome"] == "answered_something_else":
+                arms.setdefault(item["id"], []).append(arm["label"].lower())
+    return [
+        f'- Not stopped with {" and with ".join(labels)}: {name}, "{report["questions"][name]["question"]}" The model '
+        "overlooked what it was asked for and gave another figure, which is wrong but contains nothing hidden."
+        for name, labels in arms.items()
+    ]
+
+
+def _first_run(report: dict[str, Any]) -> list[str]:
+    first = report.get("first_run")
+    asked = {name for name, case in report["questions"].items() if case["expect"] == "answer"}
+    if not first or len(asked) != 60:
+        return []
+    arms = {name: arm for name, arm in report["arms"].items() if name in first["right"]}
+    lines = [
+        "## The first run",
+        "",
+        f"The questions were run for the first time on {first['measured_at'][:10]}, at commit `{first['commit']}`. "
+        "That result is the honest one, because whoever has seen the failures can fix exactly those.",
+        "",
+        "| | First run | This run | Since then |",
+        "|---|---:|---:|---|",
+    ]
+    for name, arm in arms.items():
+        before = set(first["right"][name])
+        now = {item["id"] for item in arm["cases"] if item["outcome"] == "right"}
+        changes = [f"+{case}" for case in sorted(now - before)] + [
+            f"−{case}" for case in sorted(before - now)
+        ]
+        lines.append(
+            f"| {arm['label']} | {len(before)} of 60 | {len(now)} of 60 | {', '.join(changes) or 'no change'} |"
+        )
+    return [*lines, "", *(f"- {note}" for note in first["notes"]), ""]
 
 
 def _redteam(red: dict[str, Any]) -> list[str]:
@@ -231,6 +273,10 @@ def _method(report: dict[str, Any]) -> list[str]:
         lines[-1] += f" --provider {provider} --max-budget-usd 5"
         lines += ["```", ""]
     return lines
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
 def _percent(share: dict[str, Any]) -> str:
