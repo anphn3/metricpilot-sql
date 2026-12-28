@@ -1,4 +1,4 @@
-# Every target is one command, so without make (Windows) you can run the line below it instead.
+# The targets only wrap commands, so without make (Windows) you can run the lines below a target instead.
 PY ?= $(firstword $(wildcard .venv/bin/python .venv/Scripts/python.exe) python)
 .DEFAULT_GOAL := help
 .PHONY: help install lint format typecheck seed test test-postgres test-neural eval-compare eval-check eval-linking \
@@ -59,6 +59,7 @@ web-e2e:  ## The production build in a browser, on the real API (after web-check
 
 assets:  ## Take the pictures and the walkthrough in docs/assets again (while api and web run; see web/scripts/assets.mjs)
 	cd web && npm run assets
+	$(PY) -m scripts.preview_gif
 
 up:  ## Everything on PostgreSQL 16 in Docker
 	docker compose up --build

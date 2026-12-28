@@ -7,9 +7,9 @@ Ask a question about a hospital or a software company in plain words, and get a 
 
 > The LLM translates intent into SQL; the semantic layer defines truth, and the SQL AST sandbox enforces safety.
 
-[![Still from the walkthrough: a repaired query and its audit packet, found genuine](docs/assets/demo-poster.png)](docs/assets/demo-walkthrough.webm)
+[![Ten moments of the walkthrough: an answer with one number withheld, a refusal, a repair, a sealed packet, a changed definition, the evaluation](docs/assets/demo-preview.gif)](docs/assets/demo-walkthrough.webm)
 
-*85 seconds, no sound, 3 MB, recorded from the running system. An offline stand-in plays the model and takes about a third of the time a real one would.*
+*Ten moments of a walkthrough, recorded from the running system. [All of it](docs/assets/demo-walkthrough.webm) takes 85 seconds and has no sound. GitHub does not play it in the page; "View raw" downloads the 3 MB. An offline stand-in plays the model and takes about a third of the time a real one would.*
 
 **Contents:** [the problem](#the-problem), [what is verified](#what-is-verified-and-what-is-not), [tour](#tour), [how it works](#how-it-works), [results](#results), [run it](#run-it), [onboard an organization](#onboard-an-organization), [what broke](#what-broke-and-what-stops-it-now), [limits](#limits), [repository](#repository)
 
@@ -196,7 +196,7 @@ npm start
 
 ### Checks
 
-Without `make`, run the line under the target in the [Makefile](Makefile): each is a single command.
+Without `make`, run the lines under the target in the [Makefile](Makefile): the targets only wrap commands.
 
 | Target | What it runs |
 |---|---|

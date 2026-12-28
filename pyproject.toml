@@ -38,6 +38,7 @@ dev = [
   "ruff>=0.5",
   "mypy>=1.10",
   "types-PyYAML",
+  "pillow>=11",  # scripts/preview_gif.py
   # SDK contract tests drive the real client classes over a stub transport: no key, no network, no cost.
   "openai>=2.0",
   "anthropic>=1.0",

@@ -5,6 +5,7 @@
  *   MOCK_LLM_LATENCY_SCALE=0.35 DATABASE_URL=sqlite+aiosqlite:///./data/assets.db make api    (a new, empty file)
  *   cd web && npm run build && npm start
  *   cd web && npm run assets            (or: npm run assets shots, npm run assets video)
+ *   python -m scripts.preview_gif       (a few moments of the new recording, for the README)
  */
 import { execFile } from "node:child_process";
 import { mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
@@ -227,7 +228,6 @@ async function video(browser) {
   await wait(900);
   await check("audit-packet.json", text);
   await point(page.getByText("Genuine", { exact: true }), { x: 1.4 });
-  const still = await page.screenshot();
   await say("One year changed in a copy: not genuine.");
   await check("audit-packet-copy.json", text.replace(REPAIRED, REPAIRED.replace("2026", "2025")));
   await page.getByText("Not genuine").waitFor();
@@ -268,26 +268,9 @@ async function video(browser) {
   const seconds = (Date.now() - begin) / 1000;
   await page.screencast.stop();
   await context.close();
-  await Promise.all([compress(raw, path), poster(browser, still, seconds)]);
+  await compress(raw, path);
   await rm(raw);
   console.log(`walkthrough: ${seconds.toFixed(0)} s, ${((await stat(path)).size / 2 ** 20).toFixed(1)} MB`);
-}
-
-/** GitHub does not play a video inside a README, so the README shows a picture that leads to it. */
-async function poster(browser, still, seconds) {
-  const page = await browser.newPage({ viewport: { width: 1200, height: 750 } });
-  const length = `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
-  await page.setContent(`
-    <body style="margin:0;display:grid;place-items:center">
-      <img src="data:image/png;base64,${still.toString("base64")}" alt="" style="grid-area:1/1;width:1200px;opacity:.4">
-      <div style="grid-area:1/1;position:relative;display:flex;align-items:center;gap:20px;padding:22px 34px 22px 30px;border-radius:8px;
-                  background:#0a0a0a;color:#fff;font:600 28px/40px system-ui,'Segoe UI',sans-serif">
-        <svg width="34" height="40" viewBox="0 0 34 40"><path d="M2 2v36l31-18z" fill="#fff"/></svg>
-        Watch the walkthrough, ${length}
-      </div>
-    </body>`);
-  await page.screenshot({ path: file("demo-poster.png") });
-  await page.close();
 }
 
 /** Playwright's encoder has to keep up with the page and spends bytes on that. A second pass with the same program has time. */
