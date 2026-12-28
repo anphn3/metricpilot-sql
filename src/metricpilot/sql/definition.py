@@ -217,7 +217,7 @@ def carry_over(
             for condition in candidates:
                 if condition.same_as(place.condition):
                     hits += _replace_literals(originals, condition.node, str(default), value)
-        (applied if hits else not_found).append(f"{kpi.parameters[name].label}: {default} -> {value}")
+        (applied if hits else not_found).append(f"{kpi.parameters[name].label}: {value} instead of {default}")
 
     definition = _definition(tenant, kpi)
     for item in kpi.filters:

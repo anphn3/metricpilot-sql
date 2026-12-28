@@ -341,7 +341,7 @@ def _change_metric(view: AccessView, change: WhatIf) -> tuple[Kpi, Kpi, list[str
             raise ValidationFailure(f"{kpi.label} has no parameter {name}.")
         value = _allowed(spec, value)
         if value != spec.default:
-            words.append(f"{spec.label}: {spec.default:g} -> {value:g}")
+            words.append(f"{spec.label}: {value:g} instead of {spec.default:g}")
         parameters[name] = spec.model_copy(update={"default": value})
     dropped = set(change.without_filters)
     if unknown := dropped - {item.id for item in kpi.filters}:

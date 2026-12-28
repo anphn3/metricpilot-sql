@@ -53,7 +53,7 @@ async def test_a_longer_window_gives_what_the_oracle_gives(office: Office) -> No
 
 async def test_the_diff_shows_every_place_that_changes_and_nothing_else(office: Office) -> None:
     found = await simulate(office, "linh.tran", metric=READMISSION, parameters={"lookback_days": 14})
-    assert found.change == ["Readmission window in days: 30 -> 14"]
+    assert found.change == ["Readmission window in days: 14 instead of 30"]
     assert changed_lines(found.metrics[0]) == [
         "removed l.gap_days <= 30",
         "added l.gap_days <= 14",
@@ -115,7 +115,7 @@ async def test_each_approved_query_is_told_what_happens_to_it(office: Office) ->
     assert ward.after == pytest.approx(
         oracles()[HOSPITAL].readmission_rate_30d_pct("department", window=60)["Oncology"]  # type: ignore[union-attr]
     )
-    assert "Readmission window in days: 30 -> 60" in by_id[own_way].message
+    assert "Readmission window in days: 60 instead of 30" in by_id[own_way].message
     assert not by_id[other].needs_approval
 
 
@@ -232,5 +232,5 @@ async def test_a_simulation_changes_nothing_but_the_audit_trail(office: Office) 
     )
     [event] = await office.store.events(SAAS)
     assert (event.action, event.actor) == ("simulator.run", "maya.chen")
-    assert event.detail["change"] == ["Look-back in months: 12 -> 6"]
+    assert event.detail["change"] == ["Look-back in months: 6 instead of 12"]
     assert (await verify_tenant(office.store, SAAS)).status == "intact"

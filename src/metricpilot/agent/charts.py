@@ -38,8 +38,10 @@ def recommend(result: ResultSet) -> ChartSpec:
         return table("There is nothing to draw.")
     if len({column.name for column in result.columns}) < len(result.columns):
         return table("Two columns have the same name.")
-    if len(numbers) != 1:
-        return table(f"{len(numbers) or 'No'} number columns do not share one axis.")
+    if not numbers:
+        return table("There is no number to draw.")
+    if len(numbers) > 1:
+        return table(f"{len(numbers)} number columns do not share one axis.")
     [y] = numbers
     if rows == 1:
         return ChartSpec(kind="kpi_card", y=y, x=next(iter([*times, *labels]), None), reason="One number.")
