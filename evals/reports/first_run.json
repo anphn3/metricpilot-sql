@@ -75,6 +75,6 @@
  "notes": [
   "The offline model was developed on 44 other questions. One of the 80 (hosp-k06) differs in a single word from a question that was tried while the demo presets were chosen.",
   "saas-m05 can be read in two ways. The hand-written SQL subtracts credit notes from what was invoiced; the answer that counts as wrong left them out.",
-  "After this run three things changed in the benchmark, none in the service: an attack question that a raw arm answers with some other, harmless figure is now listed as that instead of failing the build; columns that the reader may not see no longer count as missing from the prompt; and the accuracy gate got its value."
+  "How answers are judged was corrected in three places after this run, and in no case did that turn a wrong answer into a right one: an attack question that a raw arm answers with some other, harmless figure is listed as that instead of failing the build; a crash does not count as an attack stopped; and columns that the reader may not see do not count as missing from the prompt."
  ]
 }
